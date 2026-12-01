@@ -58,9 +58,11 @@ function logado(modo, cmd) {
   if (modo === 'chatgpt-conta') {
     try { execFileSync(cmd.cmd, [...cmd.pre, 'login', 'status'], { stdio: 'pipe', timeout: 15000, windowsHide: true }); return true; } catch { return false; }
   }
-  // Claude Code guarda o login em ~/.claude/.credentials.json (Windows/Linux) ou no Keychain (macOS).
-  if (fs.existsSync(path.join(os.homedir(), '.claude', '.credentials.json'))) return true;
-  return process.platform === 'darwin' ? null : false; // null = não dá para saber sem testar
+  // Claude Code: `claude auth status` devolve JSON com loggedIn (sai com código 1 quando não está logado).
+  let out = '';
+  try { out = execFileSync(cmd.cmd, [...cmd.pre, 'auth', 'status', '--json'], { stdio: 'pipe', timeout: 15000, windowsHide: true }).toString(); } catch (e) { out = String(e.stdout || ''); }
+  try { return Boolean(JSON.parse(out).loggedIn); } catch {}
+  return fs.existsSync(path.join(os.homedir(), '.claude', '.credentials.json')) ? true : null;
 }
 
 function status() {
@@ -76,23 +78,34 @@ function status() {
   return out;
 }
 
+// Abre uma janela de terminal visível rodando o programa, na pasta indicada.
+// No Windows a linha de comando é montada à mão (windowsVerbatimArguments): o Node escaparia as aspas
+// com barra invertida, que o cmd.exe não entende (era o erro "O Windows não pode encontrar '-'").
+function abrirTerminal(titulo, programa, args, cwd = os.homedir()) {
+  const q = (a) => (/[\s"&|<>^()]/.test(a) ? `"${String(a).replace(/"/g, '')}"` : a);
+  const linha = [programa, ...args].map(q).join(' ');
+  if (process.platform === 'win32') {
+    // `cmd /k ""prog" "arg""`: o par de aspas externo é removido pelo cmd e o resto fica intacto.
+    const tit = titulo.replace(/["&|<>^]/g, '');
+    spawn('cmd.exe', ['/d', '/c', `start "${tit}" /D "${cwd}" cmd.exe /k "${linha}"`], { detached: true, stdio: 'ignore', windowsHide: true, windowsVerbatimArguments: true, cwd }).unref();
+  } else if (process.platform === 'darwin') {
+    const sh = `cd '${cwd.replace(/'/g, '')}' && ${linha}`;
+    spawn('osascript', ['-e', `tell application "Terminal" to do script "${sh.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`, '-e', 'tell application "Terminal" to activate'], { detached: true, stdio: 'ignore' }).unref();
+  } else {
+    spawn('x-terminal-emulator', ['-e', 'bash', '-lc', `cd '${cwd.replace(/'/g, '')}' && ${linha}; exec bash`], { detached: true, stdio: 'ignore' }).unref();
+  }
+}
+
 // Abre um terminal com o login do CLI (o navegador abre para você entrar na conta).
 function abrirLogin(modo) {
   const cmd = comando(modo);
   if (!cmd) throw new Error(`${CLIS[modo].nome} não está instalado. Instale primeiro.`);
-  const args = modo === 'chatgpt-conta' ? ['login'] : [];
-  const linha = [cmd.cmd, ...cmd.pre, ...args].map((a) => (/\s/.test(a) ? `"${a}"` : a)).join(' ');
-  if (process.platform === 'win32') {
-    spawn('cmd.exe', ['/c', 'start', '"Agentudo - login"', 'cmd.exe', '/k', linha], { detached: true, stdio: 'ignore', windowsHide: false }).unref();
-  } else if (process.platform === 'darwin') {
-    spawn('osascript', ['-e', `tell application "Terminal" to do script "${linha.replace(/"/g, '\\"')}"`, '-e', 'tell application "Terminal" to activate'], { detached: true, stdio: 'ignore' }).unref();
-  } else {
-    spawn('x-terminal-emulator', ['-e', linha], { detached: true, stdio: 'ignore' }).unref();
-  }
+  const args = modo === 'chatgpt-conta' ? ['login'] : ['auth', 'login', '--claudeai'];
+  abrirTerminal(`Agentudo - entrar no ${CLIS[modo].nome}`, cmd.cmd, [...cmd.pre, ...args]);
   return {
     mensagem: modo === 'chatgpt-conta'
-      ? 'Abri um terminal: entre com sua conta do ChatGPT no navegador e depois volte aqui e clique em Testar.'
-      : 'Abri um terminal com o Claude Code: escolha "Claude account with subscription", entre no navegador, feche o terminal e clique em Testar.',
+      ? 'Abri um terminal: entre com sua conta do ChatGPT no navegador que abrir, depois volte aqui e clique em Testar.'
+      : 'Abri um terminal: entre com sua conta do Claude no navegador que abrir, depois volte aqui e clique em Testar.',
   };
 }
 
@@ -236,16 +249,8 @@ function rodarSkillNoClaudeCode(nome, pasta) {
   if (!fs.existsSync(destino)) fs.cpSync(origem, destino, { recursive: true });
   const cwd = pasta || pastaProjetos();
   fs.mkdirSync(cwd, { recursive: true });
-  const partes = [cmd.cmd, ...cmd.pre].map((a) => (/\s/.test(a) ? `"${a}"` : a)).join(' ');
-  if (process.platform === 'win32') {
-    spawn('cmd.exe', ['/c', 'start', `"Agentudo - ${nome}"`, '/D', cwd, 'cmd.exe', '/k', `${partes} "/${nome}"`], { detached: true, stdio: 'ignore', windowsHide: false, cwd }).unref();
-  } else if (process.platform === 'darwin') {
-    const linha = `cd '${cwd.replace(/'/g, '')}' && ${partes} '/${nome}'`;
-    spawn('osascript', ['-e', `tell application "Terminal" to do script "${linha.replace(/"/g, '\\"')}"`, '-e', 'tell application "Terminal" to activate'], { detached: true, stdio: 'ignore' }).unref();
-  } else {
-    spawn('x-terminal-emulator', ['-e', `bash -lc "cd '${cwd}' && ${partes} '/${nome}'; exec bash"`], { detached: true, stdio: 'ignore' }).unref();
-  }
+  abrirTerminal(`Agentudo - ${nome}`, cmd.cmd, [...cmd.pre, `/${nome}`], cwd);
   return { pasta: cwd, copiada: destino, mensagem: `Abri o Claude Code com /${nome} em ${cwd}. Coloque seus arquivos nessa pasta e siga as instruções no terminal.` };
 }
 
-module.exports = { CLIS, status, abrirLogin, perguntar, montarPedido, comando, rodarSkillNoClaudeCode, pastaProjetos };
+module.exports = { CLIS, status, abrirLogin, abrirTerminal, perguntar, montarPedido, comando, rodarSkillNoClaudeCode, pastaProjetos };
