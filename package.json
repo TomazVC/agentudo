@@ -1,7 +1,7 @@
 {
   "name": "agentudo",
   "productName": "Agentudo",
-  "version": "1.5.0",
+  "version": "1.5.1",
   "description": "Agentudo — seu segundo cérebro no desktop: memória, agenda, conteúdo, marketing e mídia num só lugar.",
   "main": "src/main/main.js",
   "author": "TomazVC",

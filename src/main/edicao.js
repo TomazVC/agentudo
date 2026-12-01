@@ -88,33 +88,17 @@ async function passo(entrada, op) {
       return a(['-vf', `eq=brightness=${b}:contrast=${c}:saturation=${s}`, ...H264]);
     }
     case 'texto': {
-      const f = fonte();
-      if (!f) throw new Error('Nenhuma fonte encontrada para escrever texto no vídeo.');
+      // O texto vira uma imagem transparente (sharp) sobreposta ao vídeo: funciona em todos os sistemas,
+      // inclusive onde o ffmpeg não tem o filtro drawtext (ex.: Linux).
       const W = info.largura || 1080; const Hh = info.altura || 1920;
-      // quebra em linhas e reduz o tamanho até caber em 88% da largura (largura média de letra ~0,55 do tamanho)
-      let tam = Number(op.tamanho) || Math.round(Math.min(W, Hh) * 0.07);
-      const quebrar = (t) => {
-        const max = Math.max(8, Math.floor((W * 0.88) / (tam * 0.55)));
-        const linhas = [];
-        for (const par of String(t).split(/\r?\n/)) {
-          let l = '';
-          for (const w of par.split(/\s+/)) { if ((l + ' ' + w).trim().length > max && l) { linhas.push(l); l = w; } else l = (l + ' ' + w).trim(); }
-          linhas.push(l);
-        }
-        return linhas;
-      };
-      let linhas = quebrar(op.texto || '');
-      while ((linhas.length > 4 || linhas.some((l) => l.length * tam * 0.55 > W * 0.92)) && tam > 18) { tam = Math.round(tam * 0.88); linhas = quebrar(op.texto || ''); }
-      const alt = tam * 1.25;
-      const bloco = linhas.length * alt;
-      const y0 = op.posicao === 'topo' ? Hh * 0.07 : op.posicao === 'centro' ? (Hh - bloco) / 2 : Hh * 0.82 - bloco;
-      const quando = (op.inicio !== undefined || op.fim !== undefined) ? `:enable='between(t,${seg(op.inicio) || 0},${seg(op.fim) || 99999})'` : '';
-      const cor = /^[#a-z0-9@.]+$/i.test(op.cor || '') ? op.cor : 'white';
-      const arquivos = linhas.map((l) => { const tf = tmp('txt'); fs.writeFileSync(tf, l, 'utf8'); return tf; });
+      const png = tmp('png');
+      await require('sharp')(svgTexto(op.texto || '', W, Hh, op)).png().toFile(png);
+      const ini = seg(op.inicio); const fim = seg(op.fim);
+      const quando = (ini !== null || fim !== null) ? `:enable='between(t,${ini || 0},${fim || 99999})'` : '';
       try {
-        const filtros = arquivos.map((tf, i) => `drawtext=fontfile='${escFiltro(f)}':textfile='${escFiltro(tf)}':expansion=none:fontsize=${tam}:fontcolor=${cor}:borderw=${Math.max(2, Math.round(tam / 14))}:bordercolor=black@0.7:x=(w-text_w)/2:y=${Math.round(y0 + i * alt)}${quando}`);
-        return await a(['-vf', filtros.join(','), ...H264]);
-      } finally { arquivos.forEach((tf) => fs.rm(tf, { force: true }, () => {})); }
+        await run(FFMPEG, ['-y', '-i', entrada, '-loop', '1', '-i', png, '-filter_complex', `[0:v][1:v]overlay=0:0:shortest=1${quando}[v]`, '-map', '[v]', '-map', '0:a?', ...H264, out]);
+        return out;
+      } finally { fs.rm(png, { force: true }, () => {}); }
     }
     case 'legendas': {
       const media = require('./media');
@@ -207,14 +191,33 @@ async function editarVideo({ arquivo, arquivos, operacoes = [], nome, pasta, sai
 }
 
 // ======================= IMAGEM =======================
+// Quebra o texto em linhas que cabem em ~88% da largura, reduzindo o tamanho se precisar (máx. 4 linhas).
+function quebrarTexto(texto, W, tamanhoInicial) {
+  let tam = tamanhoInicial;
+  const quebrar = () => {
+    const max = Math.max(8, Math.floor((W * 0.88) / (tam * 0.56)));
+    const linhas = [];
+    for (const par of String(texto).split(/\r?\n/)) {
+      let l = '';
+      for (const w of par.split(/\s+/).filter(Boolean)) { if ((l + ' ' + w).trim().length > max && l) { linhas.push(l); l = w; } else l = (l + ' ' + w).trim(); }
+      linhas.push(l);
+    }
+    return linhas;
+  };
+  let linhas = quebrar();
+  while ((linhas.length > 4 || linhas.some((l) => l.length * tam * 0.56 > W * 0.92)) && tam > 16) { tam = Math.round(tam * 0.88); linhas = quebrar(); }
+  return { linhas, tam };
+}
+
 function svgTexto(texto, W, H, { posicao = 'base', tamanho, cor = '#ffffff', fundo = true } = {}) {
-  const tam = Number(tamanho) || Math.round(Math.min(W, H) * 0.07);
-  const linhas = String(texto).split('\n');
-  const altura = linhas.length * tam * 1.2;
-  const y0 = posicao === 'topo' ? tam * 1.4 : posicao === 'centro' ? (H - altura) / 2 + tam : H - altura - tam * 0.6;
-  const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  const tspans = linhas.map((l, i) => `<text x="50%" y="${y0 + i * tam * 1.2}" text-anchor="middle" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-weight="800" font-size="${tam}" fill="${cor}" ${fundo ? 'stroke="rgba(0,0,0,.65)" stroke-width="' + Math.max(2, tam / 12) + '" paint-order="stroke"' : ''}>${esc(l)}</text>`).join('');
-  return Buffer.from(`<svg width="${W}" height="${H}" xmlns="http://www.w3.org/2000/svg">${tspans}</svg>`);
+  const { linhas, tam } = quebrarTexto(texto, W, Number(tamanho) || Math.round(Math.min(W, H) * 0.07));
+  const alt = tam * 1.22;
+  const bloco = linhas.length * alt;
+  const topo = posicao === 'topo' ? H * 0.07 : posicao === 'centro' ? (H - bloco) / 2 : H * 0.84 - bloco;
+  const corOk = /^(#[0-9a-f]{3,8}|[a-z]+)$/i.test(cor) ? cor : '#ffffff';
+  const esc = (x) => x.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const textos = linhas.map((l, i) => `<text x="50%" y="${Math.round(topo + tam + i * alt)}" text-anchor="middle" font-family="Nunito, Segoe UI, Arial, Helvetica, DejaVu Sans, sans-serif" font-weight="800" font-size="${tam}" fill="${corOk}"${fundo ? ` stroke="rgba(0,0,0,.7)" stroke-width="${Math.max(2, Math.round(tam / 11))}" paint-order="stroke" stroke-linejoin="round"` : ''}>${esc(l)}</text>`).join('');
+  return Buffer.from(`<svg width="${W}" height="${H}" xmlns="http://www.w3.org/2000/svg">${textos}</svg>`);
 }
 
 async function editarImagem({ arquivo, operacoes = [], nome, pasta, formato }) {
