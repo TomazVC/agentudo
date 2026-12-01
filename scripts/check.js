@@ -176,6 +176,20 @@ function arquivos(dir) { return fs.readdirSync(dir, { withFileTypes: true }).fla
   }
   await t('imagem: marca-dagua', () => media.aplicarPresetImagem({ arquivo: img, preset: 'marca-dagua', opcoes: { logo: path.join(ROOT, 'build', 'icon.png') } }));
 
+  await t('edição livre: vídeo (cortar, 9:16, texto, juntar) e imagem (recorte, texto, colagem)', async () => {
+    const ed = require('../src/main/edicao');
+    const r = await ed.editarVideo({ arquivo: vid, operacoes: [{ tipo: 'cortar', inicio: 1, fim: 3 }, { tipo: 'formato', proporcao: '9:16' }, { tipo: 'texto', texto: 'Teste 100% ok', posicao: 'topo' }] });
+    const i = await media.probe(r.saida);
+    if (i.largura !== 1080 || i.altura !== 1920 || Math.abs(i.duracao - 2) > 0.3) throw new Error(JSON.stringify(i));
+    const j = await ed.editarVideo({ arquivos: [vid, vid] });
+    if ((await media.probe(j.saida)).duracao < 10) throw new Error('juntar');
+    const im = await ed.editarImagem({ arquivo: img, operacoes: [{ tipo: 'recortar', proporcao: '4:5' }, { tipo: 'texto', texto: 'Olá' }] });
+    const m = await require('sharp')(im.saida).metadata();
+    if (Math.abs(m.width / m.height - 0.8) > 0.01) throw new Error(`${m.width}x${m.height}`);
+    await ed.montarGrade({ arquivos: [img, img, img], colunas: 3 });
+    if (!tools.arquivosGerados(r).length) throw new Error('arquivos gerados');
+  });
+
   const social = require('../src/main/integrations/social');
   await t('CSV de métricas (Appfy/mLabs/planilha)', async () => {
     const csv = path.join(tmp, 'm.csv');

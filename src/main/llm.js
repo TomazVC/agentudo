@@ -72,6 +72,7 @@ Como trabalhar:
 - Ações com efeito externo (enviar e-mail, publicar, criar evento) só com pedido claro do usuário; o app ainda pedirá confirmação.
 - Ao aprender algo duradouro (preferência, decisão, aprendizado), ofereça salvar com salvar_nota. Nunca grave senhas, tokens ou chaves.
 - Datas no formato AAAA-MM-DD para o calendário editorial.
+- Edição de vídeo e imagem é feita aqui na conversa: use editar_video, editar_imagem, montar_colagem (ou os presets prontos) e transcrever. Os arquivos novos aparecem para o usuário com prévia e botão de salvar; diga em uma frase o que foi feito e onde ficou. Nunca sobrescreva o original.
 
 Skills disponíveis (${skills.length}):
 ${skills.map((k) => `- ${k.nome}: ${String(k.descricao).slice(0, 160)}`).join('\n').slice(0, 9000)}
@@ -84,10 +85,10 @@ ${base ? `Conhecimento prévio do THE-Memory (resumo dos arquivos-base):\n${base
  * @param {Array<{role:'user'|'assistant', content:string}>} historico
  * @param {(ev:object)=>void} onEvent  eventos de progresso para a interface
  */
-async function conversar(historico, onEvent = () => {}, { agenteId } = {}) {
+async function conversar(historico, onEvent = () => {}, { agenteId, pastaSaida } = {}) {
   const tools = require('./tools');
   const defs = tools.definicoes();
-  const system = systemPrompt(agenteId);
+  const system = systemPrompt(agenteId) + (pastaSaida ? `\n\nPasta de saída escolhida pelo usuário nesta conversa: ${pastaSaida}. Ao editar ou gerar arquivos, passe pasta: "${pastaSaida}".` : '');
   const p = provedor();
   if (porConta(p)) {
     const contas = require('./contas');
@@ -104,7 +105,7 @@ async function conversar(historico, onEvent = () => {}, { agenteId } = {}) {
       for (const u of usos) {
         onEvent({ tipo: 'ferramenta', nome: u.name, entrada: u.input });
         const res = await tools.executar(u.name, u.input);
-        onEvent({ tipo: 'ferramenta-ok', nome: u.name, erro: res.erro || null });
+        onEvent({ tipo: 'ferramenta-ok', nome: u.name, erro: res.erro || null, arquivos: tools.arquivosGerados(res) });
         resultados.push({ type: 'tool_result', tool_use_id: u.id, content: JSON.stringify(res).slice(0, 60000), is_error: Boolean(res.erro) });
       }
       msgs.push({ role: 'user', content: resultados });
@@ -117,7 +118,7 @@ async function conversar(historico, onEvent = () => {}, { agenteId } = {}) {
         let args = {}; try { args = JSON.parse(c.function.arguments || '{}'); } catch {}
         onEvent({ tipo: 'ferramenta', nome: c.function.name, entrada: args });
         const res = await tools.executar(c.function.name, args);
-        onEvent({ tipo: 'ferramenta-ok', nome: c.function.name, erro: res.erro || null });
+        onEvent({ tipo: 'ferramenta-ok', nome: c.function.name, erro: res.erro || null, arquivos: tools.arquivosGerados(res) });
         msgs.push({ role: 'tool', tool_call_id: c.id, content: JSON.stringify(res).slice(0, 60000) });
       }
     }

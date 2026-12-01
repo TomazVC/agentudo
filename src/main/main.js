@@ -132,6 +132,13 @@ const API = {
   'agentes.remover': (id) => require('./agentes').remover(id),
   'agentes.restaurar': (id) => require('./agentes').restaurar(id),
   'chat.abrir': (id) => conversas.all().find((c) => c.id === id) || null,
+  'arquivo.salvarComo': async (origem) => {
+    if (!origem || !fs.existsSync(origem)) throw new Error('Arquivo não encontrado.');
+    const r = await dialog.showSaveDialog(win, { defaultPath: path.join(app.getPath('downloads'), path.basename(origem)) });
+    if (r.canceled || !r.filePath) return null;
+    fs.copyFileSync(origem, r.filePath);
+    return { arquivo: r.filePath };
+  },
   'chat.transcreverVoz': (bytes, mime) => require('./ditado').transcrever(bytes, mime),
   'chat.provedor': () => { try { return llm.provedor(); } catch { return null; } },
   'chat.apagar': (id) => { conversas.save(conversas.all().filter((c) => c.id !== id)); return true; },
@@ -141,11 +148,12 @@ const API = {
     if (!c) { c = { id: id || crypto.randomUUID(), titulo: texto.split('\n')[0].slice(0, 60), agenteId: opcoes.agenteId || null, mensagens: [], criadoEm: new Date().toISOString() }; all.unshift(c); }
     c.mensagens.push({ role: 'user', content: texto, em: new Date().toISOString() });
     const historico = c.mensagens.slice(-30).map(({ role, content }) => ({ role, content }));
-    const resposta = await llm.conversar(historico, (ev) => win?.webContents.send('chat-evento', { id: c.id, ...ev }), { agenteId: c.agenteId });
-    c.mensagens.push({ role: 'assistant', content: resposta, em: new Date().toISOString() });
+    const arquivos = [];
+    const resposta = await llm.conversar(historico, (ev) => { if (ev.arquivos?.length) arquivos.push(...ev.arquivos); win?.webContents.send('chat-evento', { id: c.id, ...ev }); }, { agenteId: c.agenteId, pastaSaida: opcoes.pastaSaida });
+    c.mensagens.push({ role: 'assistant', content: resposta, em: new Date().toISOString(), ...(arquivos.length ? { arquivos: [...new Set(arquivos)] } : {}) });
     c.atualizadoEm = new Date().toISOString();
     conversas.save([c, ...all.filter((x) => x.id !== c.id)]);
-    return { id: c.id, resposta };
+    return { id: c.id, resposta, arquivos: [...new Set(arquivos)] };
   },
 
   'editorial.listar': (o) => editorial.list(o),
@@ -266,6 +274,11 @@ async function testeFumaca() {
     console.log(`TELA ${rota}: ${txt}`);
     if (dir) fs.writeFileSync(path.join(dir, `${rota}.png`), (await win.webContents.capturePage()).toPNG());
   }
+  // abre a primeira conversa salva (se houver) para conferir mensagens e arquivos gerados
+  win.webContents.send('navegar', 'chat'); await espera(1500);
+  const abriu = await win.webContents.executeJavaScript("(() => { const n = document.querySelector('.chat-side .nav'); if (n) { n.click(); return true; } return false; })()");
+  if (abriu) { await espera(2500); if (dir) fs.writeFileSync(path.join(dir, 'chat-conversa.png'), (await win.webContents.capturePage()).toPNG()); console.log('CONVERSA aberta'); }
+  win.webContents.send('navegar', 'config'); await espera(1500);
   for (const aba of ['Inteligência', 'Pastas', 'Sobre']) {
     await win.webContents.executeJavaScript(`[...document.querySelectorAll('.tab')].find((b) => b.textContent === ${JSON.stringify(aba)})?.click()`);
     await espera(2500);

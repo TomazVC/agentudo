@@ -34,7 +34,7 @@ Se precisar do texto falado, rode `transcrever` primeiro: ele guia os cortes e a
 | GIF/loop | 2–6 s | n/a | `gif-loop` | Movimento que fecha no mesmo quadro inicial |
 | Envio por WhatsApp | qualquer | n/a | `whatsapp-leve` | Último passo, reduz o peso |
 
-Aplique com `aplicar_preset_video`, um preset por vez, conferindo o resultado entre eles.
+Para edições sob medida (cortar trechos, formato, texto na tela, velocidade, trilha com ducking, juntar vídeos, cor, GIF, extrair áudio ou quadros), use `editar_video` com a lista de operações em ordem, numa única chamada. Para os atalhos prontos da tabela, use `aplicar_preset_video`. Se o usuário escolheu uma pasta de saída, passe `pasta`. O arquivo novo aparece na conversa com prévia e botão de baixar: diga em uma frase o que foi feito.
 
 ## 3. Parâmetros ffmpeg de referência
 

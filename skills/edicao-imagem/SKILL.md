@@ -28,7 +28,7 @@ Objetivo: imagem que comunica em menos de 2 segundos na tela do celular, coerent
 | Web/blog | `comprimir-web` | Neutra | Nenhuma na imagem | Peso < 200 KB |
 | Proteção | `marca-dagua` | n/a | Logo pequeno, 20–30% de opacidade | Canto que não seja fácil de recortar |
 
-Aplique com `aplicar_preset_imagem`. Para eventos e lançamentos, gere todas as variações de formato na mesma rodada.
+Para edições sob medida (recorte por proporção, texto, cor, marca d'água, borda, formato), use `editar_imagem` com a lista de operações; para mosaicos e antes/depois, `montar_colagem`; para os atalhos da tabela, `aplicar_preset_imagem`. Para eventos e lançamentos, gere todas as variações de formato na mesma rodada. Se o usuário escolheu uma pasta de saída, passe `pasta`.
 
 ## 3. Cor
 

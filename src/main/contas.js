@@ -125,7 +125,7 @@ function abrirPonte(onEvent) {
           const { nome, args } = JSON.parse(corpo || '{}');
           onEvent({ tipo: 'ferramenta', nome, entrada: args });
           r = await tools.executar(nome, args || {});
-          onEvent({ tipo: 'ferramenta-ok', nome, erro: r?.erro || null });
+          onEvent({ tipo: 'ferramenta-ok', nome, erro: r?.erro || null, arquivos: tools.arquivosGerados(r) });
         }
       } catch (e) { r = { erro: e.message }; }
       res.writeHead(200, { 'content-type': 'application/json' });

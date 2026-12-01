@@ -47,7 +47,7 @@ export default async function inicio(el, { ir }) {
   else mk.append(ultima.topGeral.slice(0, 5).map((p, i) => h('div', { class: 'rank' }, h('div', { class: 'pos' }, i + 1), h('div', {}, h('div', { style: { fontWeight: 700 } }, p.titulo || '(sem título)'), h('div', { class: 'kpis' }, `${p.rede} · ${p.formato}`, `${fmtNum(p.curtidas)} curtidas`, `${fmtNum(p.comentarios)} coment.`, `${fmtNum(p.salvamentos)} salvos`)), h('span', { class: 'pill' }, `${p.taxa}%`))));
 
   const atalhos = h('div', { class: 'card' }, h('h2', {}, 'Atalhos'), h('div', { class: 'grid g2' },
-    [['nota', 'Nova nota', 'memoria'], ['estudio', 'Editar vídeo', 'estudio'], ['referencias', 'Estudar referência', 'referencias'], ['voz', 'Gerar voiceover', 'voz'], ['nota', 'Escrever roteiro', 'chat', 'Use a skill roteiro e me ajude a escrever um roteiro de Reels sobre '], ['publicar', 'Publicar', 'publicar']]
+    [['nota', 'Nova nota', 'memoria'], ['estudio', 'Editar vídeo ou imagem', 'chat', 'Anexei um arquivo (botão +). Edite assim: '], ['referencias', 'Estudar referência', 'referencias'], ['voz', 'Gerar voiceover', 'voz'], ['nota', 'Escrever roteiro', 'chat', 'Use a skill roteiro e me ajude a escrever um roteiro de Reels sobre '], ['publicar', 'Publicar', 'publicar']]
       .map(([i, t, r, txt]) => h('button', { class: 'btn', style: { justifyContent: 'flex-start' }, onclick: () => ir(r, txt ? { rascunho: txt } : undefined) }, icone(i), t))));
 
   cols.append(cal, ag, mk, atalhos);

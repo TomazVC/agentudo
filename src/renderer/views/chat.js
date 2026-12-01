@@ -5,6 +5,7 @@ const NOMES = {
   usar_skill: 'carregando skill', listar_calendario: 'lendo calendário', adicionar_ao_calendario: 'adicionando ao calendário', atualizar_item_calendario: 'atualizando calendário', remover_item_calendario: 'removendo item', listar_calendarios_editoriais: 'lendo calendários',
   listar_eventos_agenda: 'lendo agenda', criar_evento_agenda: 'criando evento', listar_emails: 'lendo e-mails', enviar_email: 'enviando e-mail', listar_chats_teams: 'lendo Teams',
   listar_reunioes: 'listando reuniões', ler_reuniao: 'lendo reunião', consultar_granola: 'consultando o Granola', buscar_drive: 'buscando no Drive', desempenho_semana: 'analisando desempenho', listar_referencias: 'lendo referências',
+  editar_video: 'editando vídeo', editar_imagem: 'editando imagem', montar_colagem: 'montando colagem',
   ler_documento: 'lendo documento', salvar_documento: 'salvando documento', ver_imagem: 'olhando imagem',
   aplicar_preset_video: 'editando vídeo', aplicar_preset_imagem: 'editando imagem', gerar_voz: 'gerando voz', transcrever: 'transcrevendo', publicar: 'publicando', listar_perfis_publicacao: 'lendo perfis', enviar_notificacao: 'notificando',
 };
@@ -32,6 +33,8 @@ export default async function chat(main, { params, ir }) {
   let agenteId = params?.agente ?? rasc.agenteId ?? null;
   let anexos = Array.isArray(rasc.anexos) ? rasc.anexos.slice(0, MAX_ANEXOS) : [];
   let enviando = false;
+  let pastaSaida = '';
+  try { pastaSaida = localStorage.getItem('agentudo.chat.pastaSaida') || ''; } catch {}
   let ladoAberto = true;
   try { ladoAberto = localStorage.getItem('agentudo.chat.lado') !== '0'; } catch {}
 
@@ -52,9 +55,18 @@ export default async function chat(main, { params, ir }) {
   });
 
   const chips = h('div', { class: 'anexos' });
-  const btnMais = h('button', { class: 'cbtn', title: 'Anexar arquivos ou abrir o Estúdio', onclick: (e) => abrirMenuMais(e) }, h('span', { html: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>' }));
+  const chipPasta = h('div', { class: 'chip-pasta' });
+  const desenharPasta = () => {
+    chipPasta.innerHTML = '';
+    chipPasta.style.display = pastaSaida ? 'flex' : 'none';
+    if (!pastaSaida) return;
+    chipPasta.append(icone('pasta', 14), h('span', { title: pastaSaida }, `Salvar resultados em: ${nomeDe(pastaSaida)}`),
+      h('button', { class: 'anexo-x', title: 'Voltar à pasta padrão', onclick: () => definirPasta('') }, '×'));
+  };
+  const definirPasta = (p) => { pastaSaida = p || ''; try { localStorage.setItem('agentudo.chat.pastaSaida', pastaSaida); } catch {} desenharPasta(); };
+  const btnMais = h('button', { class: 'cbtn', title: 'Anexar arquivos e escolher a pasta dos resultados', onclick: (e) => abrirMenuMais(e) }, h('span', { html: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>' }));
   const btnVoz = h('button', { class: 'cbtn', title: 'Falar em vez de digitar', onclick: () => (gravador ? pararGravacao() : gravar()) }, icone('voz', 17));
-  const caixa = h('div', { class: 'composer-card' }, chips, ta,
+  const caixa = h('div', { class: 'composer-card' }, chipPasta, chips, ta,
     h('div', { class: 'composer-rodape' }, h('div', { class: 'row', style: { gap: '4px' } }, btnMais, btnVoz), h('div', { class: 'row', style: { gap: '8px' } }, ia, enviarBtn)));
 
   const toggleLado = h('button', { class: 'cbtn', title: 'Mostrar ou esconder as conversas', onclick: () => { ladoAberto = !ladoAberto; try { localStorage.setItem('agentudo.chat.lado', ladoAberto ? '1' : '0'); } catch {} raiz.classList.toggle('sem-lado', !ladoAberto); } },
@@ -106,18 +118,12 @@ export default async function chat(main, { params, ir }) {
     const r = e.currentTarget.getBoundingClientRect();
     const menu = h('div', { class: 'menu-mais', style: { left: `${r.left}px`, bottom: `${window.innerHeight - r.top + 8}px` } },
       h('button', { onclick: () => { fechar(); escolherArquivos(); } }, icone('nota', 16), h('span', {}, 'Anexar arquivos'), h('small', {}, 'documentos, fotos e vídeos (até 30)')),
-      h('button', { onclick: () => { fechar(); abrirEstudio(); } }, icone('estudio', 16), h('span', {}, 'Abrir o Estúdio'), h('small', {}, 'editar vídeo, imagem e transcrever')),
+      h('button', { onclick: async () => { fechar(); const p = await api('sistema.escolherPasta'); if (p) { definirPasta(p); toast('Os arquivos editados vão para essa pasta.'); } } }, icone('pasta', 16), h('span', {}, 'Pasta dos resultados'), h('small', {}, pastaSaida ? `agora: ${nomeDe(pastaSaida)}` : 'onde salvar vídeos e imagens editados')),
       h('button', { onclick: () => { fechar(); ir('referencias'); } }, icone('referencias', 16), h('span', {}, 'Estudar uma referência'), h('small', {}, 'assistir e aprender com um vídeo')));
     const fechar = () => { menu.remove(); document.removeEventListener('mousedown', fora); };
     const fora = (ev) => { if (!menu.contains(ev.target)) fechar(); };
     setTimeout(() => document.addEventListener('mousedown', fora), 0);
     document.body.append(menu);
-  }
-
-  async function abrirEstudio() {
-    const area = h('div', { class: 'estudio-modal' });
-    modal((f) => [h('div', { class: 'row between' }, h('h2', { style: { margin: 0 } }, 'Estúdio'), h('button', { class: 'btn sm', onclick: f }, 'Fechar')), area], { largo: true });
-    try { const { default: estudio } = await import('./estudio.js'); await estudio(area, { ir, params: {} }); area.querySelector('.page-head')?.remove(); } catch (er) { area.append(h('p', { class: 'muted' }, er.message)); }
   }
 
   // ---------- voz: falar em vez de digitar ----------
@@ -161,6 +167,24 @@ export default async function chat(main, { params, ir }) {
     }
   }
 
+  // Arquivos gerados pela edição: prévia, salvar como, abrir e mostrar na pasta.
+  function cartoesArquivos(lista) {
+    const box = h('div', { class: 'resultados' });
+    for (const f of lista || []) {
+      const t = /\.(mp3|wav|m4a|ogg)$/i.test(f) ? 'audio' : tipoDe(f);
+      const prev = t === 'imagem' ? h('img', { src: urlArquivo(f), alt: nomeDe(f), onclick: () => api('sistema.abrir', f) })
+        : t === 'video' ? h('video', { src: urlArquivo(f), controls: true, preload: 'metadata' })
+          : t === 'audio' ? h('audio', { src: urlArquivo(f), controls: true }) : h('div', { class: 'res-ic' }, icone('nota', 22));
+      box.append(h('div', { class: `resultado res-${t}` }, prev,
+        h('div', { class: 'res-pe' }, h('div', { class: 'res-nome', title: f }, nomeDe(f)),
+          h('div', { class: 'row', style: { gap: '4px' } },
+            h('button', { class: 'btn sm pri', onclick: async () => { const r = await tentar(() => api('arquivo.salvarComo', f)); if (r) toast(`Salvo em ${r.arquivo}`); } }, 'Baixar'),
+            h('button', { class: 'btn sm', onclick: () => api('sistema.abrir', f) }, 'Abrir'),
+            h('button', { class: 'btn sm ghost', onclick: () => api('sistema.mostrar', f) }, 'Mostrar na pasta')))));
+    }
+    return box;
+  }
+
   function bolha(role, conteudo) {
     const bd = h('div', { class: 'bd' }, role === 'assistant' ? md(conteudo) : h('div', { style: { whiteSpace: 'pre-wrap' } }, conteudo));
     const m = h('div', { class: `msg ${role === 'assistant' ? 'ai' : 'user'}` }, bd);
@@ -182,7 +206,7 @@ export default async function chat(main, { params, ir }) {
     agenteId = c.agenteId || null; quem.value = agenteId || '';
     guardar();
     msgsIn.innerHTML = '';
-    for (const m of c.mensagens) bolha(m.role, m.role === 'user' ? m.content.replace(/\n\nArquivos anexados[\s\S]*$/, '') : m.content);
+    for (const m of c.mensagens) { const bd = bolha(m.role, m.role === 'user' ? m.content.replace(/\n\nArquivos anexados[\s\S]*$/, '') : m.content); if (m.arquivos?.length) bd.append(cartoesArquivos(m.arquivos)); }
     desenharLado();
   }
 
@@ -213,12 +237,13 @@ export default async function chat(main, { params, ir }) {
       msgs.scrollTop = msgs.scrollHeight;
     });
     try {
-      const r = await api('chat.enviar', conversaId, texto, { agenteId });
+      const r = await api('chat.enviar', conversaId, texto, { agenteId, pastaSaida });
       conversaId = r.id;
       salvarRascunho({ texto: '', anexos: [], agenteId, conversaId });
       bd.innerHTML = '';
       if (ferramentas.childNodes.length) bd.append(ferramentas);
       bd.append(md(r.resposta));
+      if (r.arquivos?.length) bd.append(cartoesArquivos(r.arquivos));
       bd.append(h('div', { class: 'row msg-acoes' },
         h('button', { class: 'btn ghost sm', onclick: () => { navigator.clipboard.writeText(r.resposta); toast('Copiado'); } }, 'Copiar'),
         h('button', { class: 'btn ghost sm', onclick: async () => { try { const n = await api('memoria.salvar', { titulo: mostrado.slice(0, 70), conteudo: r.resposta, pasta: 'Notas', tags: ['conversa'] }); toast(`Salvo em ${n.caminho}`); } catch (er) { toast(er.message, 'err'); } } }, 'Salvar na memória')));
@@ -238,6 +263,7 @@ export default async function chat(main, { params, ir }) {
   await desenharLado();
   ta.value = rasc.texto || '';
   desenharAnexos();
+  desenharPasta();
   if (params?.texto) { ta.value = params.texto; enviar(); }
   else if (params?.rascunho) { ta.value = params.rascunho; guardar(); }
   ajustar(); ta.focus();

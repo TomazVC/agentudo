@@ -33,7 +33,7 @@ export default async function voz(el, { ir }) {
     if (r) {
       player.innerHTML = '';
       player.append(h('div', { class: 'card flat', style: { marginTop: '12px' } }, h('div', { class: 'small muted' }, `${r.voz} · ${r.estilo}`), h('audio', { controls: true, src: 'file:///' + r.arquivo.replace(/\\/g, '/'), style: { width: '100%', marginTop: '8px' } }),
-        h('div', { class: 'row', style: { marginTop: '8px' } }, h('button', { class: 'btn sm', onclick: () => api('sistema.mostrar', r.arquivo) }, 'Mostrar na pasta'), h('button', { class: 'btn sm', onclick: () => ir('estudio') }, 'Usar no vídeo (Narração com trilha)'))));
+        h('div', { class: 'row', style: { marginTop: '8px' } }, h('button', { class: 'btn sm', onclick: () => api('sistema.mostrar', r.arquivo) }, 'Mostrar na pasta'), h('button', { class: 'btn sm', onclick: () => ir('chat', { rascunho: `Use a narração ${r.arquivo} no meu vídeo (anexe o vídeo pelo botão +) com trilha de fundo baixa: ` }) }, 'Usar num vídeo'))));
     }
   };
 

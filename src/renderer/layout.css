@@ -36,3 +36,9 @@ body.menu-recolhido .nav { justify-content: center; padding: 6px 0; }
 body.menu-recolhido .nav-txt { display: none; }
 
 @media (prefers-reduced-motion: reduce) { .app { transition: none; } }
+
+/* Listas suspensas (select): opções legíveis nos dois temas, com destaque neutro */
+select option, select optgroup { background-color: var(--surface); color: var(--text); }
+select option:checked { background-color: var(--surface-2); color: var(--text); font-weight: 700; }
+select option:disabled { color: var(--soft); }
+select { color-scheme: inherit; }

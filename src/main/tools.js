@@ -7,6 +7,14 @@ const skills = require('./skills');
 let confirmador = async () => false;
 let notificador = () => {};
 function setConfirmador(fn) { confirmador = fn; }
+
+// Arquivos que uma ferramenta gerou (para a conversa mostrar prévia e botão de baixar).
+function arquivosGerados(res) {
+  if (!res || typeof res !== 'object' || res.erro) return [];
+  const fs = require('fs');
+  const lista = [res.saida, ...(Array.isArray(res.saidas) ? res.saidas : []), res.arquivo, res.srt, res.legenda];
+  return [...new Set(lista.filter((f) => typeof f === 'string' && f.length > 3 && fs.existsSync(f)))];
+}
 function setNotificador(fn) { notificador = fn; }
 
 const S = (props, required = []) => ({ type: 'object', properties: props, required });
@@ -39,7 +47,10 @@ const DEFS = [
   { name: 'buscar_drive', description: 'Busca arquivos no Google Drive.', parameters: S({ consulta: str('texto') }, ['consulta']) },
   { name: 'desempenho_semana', description: 'Ranking dos vídeos, carrosséis e posts que mais performaram (Instagram, Facebook, LinkedIn, YouTube, Metricool, CSV importado).', parameters: S({ dias: numero('janela em dias (padrão 7)') }) },
   { name: 'listar_referencias', description: 'Lista análises de vídeos de referência já estudadas (playbooks aprendidos).', parameters: S({ limite: numero('quantidade') }) },
-  { name: 'aplicar_preset_video', description: 'Edita um vídeo local com um preset: reels-vertical, corte-podcast, legenda-queimada, remover-silencios, tutorial-acelerado, teaser, narracao-com-trilha, whatsapp-leve, gif-loop, youtube-horizontal.', parameters: S({ arquivo: str('caminho do vídeo'), preset: str('id do preset'), opcoes: { type: 'object', description: 'inicio, fim, duracao, velocidade, limiarDb, narracao, trilha' } }, ['arquivo', 'preset']) },
+  { name: 'editar_video', description: 'Edita vídeo(s) do computador como um editor: aplica operações em ordem e salva um arquivo NOVO. Para juntar vídeos, passe "arquivos" (na ordem). Operações (campo tipo): cortar {inicio,fim em segundos ou mm:ss}; formato {proporcao 9:16|4:5|1:1|16:9|4:3, modo recortar|barras|desfocado}; redimensionar {largura,altura}; velocidade {fator 0.25-4}; volume {fator}; normalizar_audio; sem_audio; girar {graus 90|180|270}; espelhar; fade {entrada,saida em s}; cor {brilho -1..1, contraste, saturacao}; texto {texto, posicao topo|centro|base, tamanho, cor, inicio, fim}; legendas (transcreve e queima legenda); remover_silencios; trilha {arquivo de áudio, volume 0-1, abaixa sob a fala}; comprimir {qualidade alta|media|baixa}; filtro {video, audio: filtros ffmpeg}. saida: mp4 (padrão) | gif | audio | quadros.', parameters: S({ arquivo: str('vídeo de entrada'), arquivos: { type: 'array', items: { type: 'string' }, description: 'vários vídeos para juntar, na ordem' }, operacoes: { type: 'array', items: { type: 'object' }, description: 'lista de operações, ex.: [{"tipo":"cortar","inicio":"0:05","fim":"0:35"},{"tipo":"formato","proporcao":"9:16"},{"tipo":"legendas"}]' }, saida: str('mp4 | gif | audio | quadros'), nome: str('nome do arquivo novo, sem extensão'), pasta: str('pasta onde salvar (opcional; padrão: pasta de vídeos configurada)') }) },
+  { name: 'editar_imagem', description: 'Edita uma imagem do computador e salva um arquivo NOVO. Operações (campo tipo): recortar {proporcao "4:5" ou x,y,largura,altura}; formato {proporcao 9:16|4:5|1:1|16:9, modo recortar|barras, fundo}; redimensionar {largura,altura}; girar {graus}; espelhar {vertical}; cor {brilho, contraste, saturacao (1 = igual)}; pb; nitidez {intensidade}; desfoque {intensidade}; texto {texto, posicao topo|centro|base, tamanho, cor}; marca_dagua {logo, posicao, escala}; borda {tamanho, cor}. formato do arquivo: jpg|png|webp.', parameters: S({ arquivo: str('imagem de entrada'), operacoes: { type: 'array', items: { type: 'object' }, description: 'lista de operações em ordem' }, formato: str('jpg | png | webp'), nome: str('nome do arquivo novo'), pasta: str('pasta onde salvar (opcional)') }, ['arquivo']) },
+  { name: 'montar_colagem', description: 'Junta várias imagens numa grade/colagem quadrada (ex.: antes e depois, mosaico).', parameters: S({ arquivos: { type: 'array', items: { type: 'string' } }, colunas: numero('colunas (padrão 2)'), largura: numero('largura final em px (padrão 1080)'), fundo: str('cor de fundo'), nome: str('nome do arquivo'), pasta: str('pasta onde salvar') }, ['arquivos']) },
+  { name: 'aplicar_preset_video', description: 'Atalho de edição pronta (aceita pasta). Preset: reels-vertical, corte-podcast, legenda-queimada, remover-silencios, tutorial-acelerado, teaser, narracao-com-trilha, whatsapp-leve, gif-loop, youtube-horizontal.', parameters: S({ arquivo: str('caminho do vídeo'), preset: str('id do preset'), opcoes: { type: 'object', description: 'inicio, fim, duracao, velocidade, limiarDb, narracao, trilha' } }, ['arquivo', 'preset']) },
   { name: 'aplicar_preset_imagem', description: 'Edita imagem local: post-feed, story, carrossel-dividir, thumbnail-youtube, marca-dagua, pb-editorial, comprimir-web, linkedin-post.', parameters: S({ arquivo: str('caminho da imagem'), preset: str('id do preset'), opcoes: { type: 'object', description: 'slides, logo' } }, ['arquivo', 'preset']) },
   { name: 'gerar_voz', description: 'Gera narração (voiceover) com a voz aprendida. Estilos: narracao-documental, reels-energetico, calmo-explicativo, institucional, conversa. Pausas: [pausa 1s].', parameters: S({ texto: str('texto a narrar'), estilo: str('estilo') }, ['texto']) },
   { name: 'transcrever', description: 'Transcreve áudio/vídeo local (Whisper).', parameters: S({ arquivo: str('caminho') }, ['arquivo']) },
@@ -113,8 +124,18 @@ async function executar(nome, a = {}) {
       case 'buscar_drive': return { arquivos: await require('./integrations/google').searchDrive(a) };
       case 'desempenho_semana': { const r = await require('./integrations/social').semana(a); const { itens, ...resto } = r; return { ...resto, totalItens: itens.length }; }
       case 'listar_referencias': return { referencias: require('./media').listarReferencias(a.limite || 10).map((r) => ({ ...r, analise: r.analise.slice(0, 3000) })) };
-      case 'aplicar_preset_video': return require('./media').aplicarPresetVideo(a);
-      case 'aplicar_preset_imagem': return require('./media').aplicarPresetImagem(a);
+      case 'editar_video': return require('./edicao').editarVideo(a);
+      case 'editar_imagem': return require('./edicao').editarImagem(a);
+      case 'montar_colagem': return require('./edicao').montarGrade(a);
+      case 'aplicar_preset_video': {
+        const r = await require('./media').aplicarPresetVideo(a);
+        return a.pasta ? { ...r, saida: require('./edicao').moverPara(r.saida, a.pasta) } : r;
+      }
+      case 'aplicar_preset_imagem': {
+        const r = await require('./media').aplicarPresetImagem(a);
+        const mv = (f) => require('./edicao').moverPara(f, a.pasta);
+        return a.pasta ? { ...r, saida: mv(r.saida), ...(r.saidas ? { saidas: r.saidas.map(mv) } : {}) } : r;
+      }
       case 'gerar_voz': return require('./voice').gerarVoz(a);
       case 'transcrever': return require('./media').transcrever({ arquivo: a.arquivo });
       case 'listar_perfis_publicacao': return { perfis: require('./publicacao').perfis(a.rede).map(({ id, rede, nome, conectado }) => ({ id, rede, nome, conectado })) };
@@ -127,4 +148,4 @@ async function executar(nome, a = {}) {
   }
 }
 
-module.exports = { definicoes, executar, setConfirmador, setNotificador, eventosAgenda };
+module.exports = { arquivosGerados, definicoes, executar, setConfirmador, setNotificador, eventosAgenda };

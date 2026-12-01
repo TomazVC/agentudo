@@ -51,3 +51,14 @@
 .agente-card { display: flex; flex-direction: column; gap: 6px; }
 .agente-card .cargo { color: var(--muted); font-size: 13px; font-weight: 700; }
 .agente-ini { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; background: var(--surface-2); font-weight: 800; }
+
+/* resultados de edição dentro da conversa */
+.resultados { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; margin-top: 10px; }
+.resultado { border: 1px solid var(--line); border-radius: 14px; overflow: hidden; background: var(--surface); display: flex; flex-direction: column; }
+.resultado img, .resultado video { width: 100%; max-height: 320px; object-fit: contain; background: #000; display: block; cursor: pointer; }
+.resultado audio { width: 100%; padding: 10px; }
+.res-ic { height: 90px; display: grid; place-items: center; color: var(--muted); background: var(--surface-2); }
+.res-pe { padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; }
+.res-nome { font-size: 12px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chip-pasta { display: none; align-items: center; gap: 6px; align-self: flex-start; padding: 3px 4px 3px 10px; border-radius: 999px; background: var(--surface-2); font-size: 12px; position: relative; }
+.chip-pasta .anexo-x { position: static; width: 18px; height: 18px; }
