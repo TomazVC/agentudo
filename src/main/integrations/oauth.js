@@ -1,0 +1,81 @@
+// OAuth 2.0 para apps de desktop: abre o navegador, recebe o código em 127.0.0.1 (loopback) e usa PKCE.
+const http = require('http');
+const crypto = require('crypto');
+
+function b64url(buf) { return buf.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
+
+const PAGINA_OK = `<!doctype html><meta charset="utf-8"><title>Agentudo</title>
+<body style="font-family:Nunito,system-ui,sans-serif;background:#f6f5f2;color:#2b2a28;display:grid;place-items:center;height:100vh;margin:0">
+<div style="text-align:center"><div style="font-size:48px">🧠</div><h2>Conectado ao Agentudo</h2><p>Pode fechar esta aba e voltar ao app.</p></div></body>`;
+
+/**
+ * @param {object} o
+ * @param {string} o.authUrl  endpoint de autorização
+ * @param {string} o.tokenUrl endpoint de token
+ * @param {string} o.clientId
+ * @param {string} [o.clientSecret]
+ * @param {string[]} o.scopes
+ * @param {object} [o.extraAuth] parâmetros extras de autorização
+ * @param {string} [o.host] '127.0.0.1' ou 'localhost'
+ */
+function authorize(o) {
+  const { shell } = require('electron');
+  return new Promise((resolve, reject) => {
+    const verifier = b64url(crypto.randomBytes(48));
+    const challenge = b64url(crypto.createHash('sha256').update(verifier).digest());
+    const state = b64url(crypto.randomBytes(16));
+    const host = o.host || '127.0.0.1';
+    const server = http.createServer(async (req, res) => {
+      const url = new URL(req.url, `http://${host}`);
+      if (!url.searchParams.has('code') && !url.searchParams.has('error')) { res.writeHead(404); res.end(); return; }
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(PAGINA_OK);
+      clearTimeout(timer);
+      server.close();
+      if (url.searchParams.get('state') !== state) return reject(new Error('Estado OAuth inválido.'));
+      if (url.searchParams.get('error')) return reject(new Error(url.searchParams.get('error_description') || url.searchParams.get('error')));
+      try {
+        const body = new URLSearchParams({
+          grant_type: 'authorization_code',
+          code: url.searchParams.get('code'),
+          redirect_uri: redirectUri,
+          client_id: o.clientId,
+          code_verifier: verifier,
+        });
+        if (o.clientSecret) body.set('client_secret', o.clientSecret);
+        const r = await fetch(o.tokenUrl, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body });
+        const j = await r.json();
+        if (!r.ok) throw new Error(j.error_description || j.error || `Falha no token (${r.status})`);
+        resolve({ ...j, obtido_em: Date.now() });
+      } catch (e) { reject(e); }
+    });
+    let redirectUri = '';
+    const timer = setTimeout(() => { server.close(); reject(new Error('Tempo esgotado aguardando a autorização no navegador.')); }, 5 * 60_000);
+    server.listen(0, host, () => {
+      redirectUri = `http://${host}:${server.address().port}`;
+      const params = new URLSearchParams({
+        client_id: o.clientId,
+        response_type: 'code',
+        redirect_uri: redirectUri,
+        scope: o.scopes.join(' '),
+        state,
+        code_challenge: challenge,
+        code_challenge_method: 'S256',
+        ...(o.extraAuth || {}),
+      });
+      shell.openExternal(`${o.authUrl}?${params}`);
+    });
+  });
+}
+
+async function refresh({ tokenUrl, clientId, clientSecret, refreshToken, scopes }) {
+  const body = new URLSearchParams({ grant_type: 'refresh_token', refresh_token: refreshToken, client_id: clientId });
+  if (clientSecret) body.set('client_secret', clientSecret);
+  if (scopes) body.set('scope', scopes.join(' '));
+  const r = await fetch(tokenUrl, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body });
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.error_description || j.error || 'Falha ao renovar acesso; reconecte a conta.');
+  return { ...j, refresh_token: j.refresh_token || refreshToken, obtido_em: Date.now() };
+}
+
+module.exports = { authorize, refresh };

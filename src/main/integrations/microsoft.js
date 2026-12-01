@@ -1,0 +1,73 @@
+// Microsoft 365: Outlook (e-mail e agenda) e Teams via Microsoft Graph. App registrado pelo usuário no Entra ID (cliente público).
+const store = require('../store');
+const oauth = require('./oauth');
+
+const SCOPES = ['offline_access', 'User.Read', 'Calendars.ReadWrite', 'Mail.Read', 'Mail.Send', 'Chat.Read', 'OnlineMeetings.Read', 'Team.ReadBasic.All'];
+
+function cfg() {
+  const { clientId, tenant } = store.getSettings().microsoft;
+  if (!clientId) throw new Error('Microsoft: informe o Application (client) ID em Conexões > Microsoft 365.');
+  const t = tenant || 'common';
+  return { clientId, authUrl: `https://login.microsoftonline.com/${t}/oauth2/v2.0/authorize`, tokenUrl: `https://login.microsoftonline.com/${t}/oauth2/v2.0/token` };
+}
+
+async function connect() {
+  const c = cfg();
+  const tok = await oauth.authorize({ ...c, scopes: SCOPES, host: 'localhost', extraAuth: { prompt: 'select_account' } });
+  store.setSecret('msTokens', tok);
+  return { ok: true };
+}
+function disconnect() { store.setSecret('msTokens', null); return { ok: true }; }
+function connected() { return store.hasSecret('msTokens'); }
+
+async function token() {
+  let t = store.getSecret('msTokens', true);
+  if (!t) throw new Error('Microsoft 365 não conectado. Vá em Conexões.');
+  if (Date.now() > t.obtido_em + (t.expires_in - 120) * 1000) {
+    const c = cfg();
+    t = await oauth.refresh({ tokenUrl: c.tokenUrl, clientId: c.clientId, refreshToken: t.refresh_token, scopes: SCOPES });
+    store.setSecret('msTokens', t);
+  }
+  return t.access_token;
+}
+
+async function graph(p, opts = {}) {
+  const r = await fetch(`https://graph.microsoft.com/v1.0${p}`, { ...opts, headers: { Authorization: `Bearer ${await token()}`, 'Content-Type': 'application/json', Prefer: 'outlook.timezone="America/Sao_Paulo"', ...(opts.headers || {}) } });
+  if (r.status === 202 || r.status === 204) return {};
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(`Microsoft: ${j.error?.message || r.status}`);
+  return j;
+}
+
+async function listEvents({ de, ate } = {}) {
+  const s = new Date(de || Date.now()).toISOString();
+  const e = new Date(ate || Date.now() + 7 * 864e5).toISOString();
+  const j = await graph(`/me/calendarView?startDateTime=${s}&endDateTime=${e}&$top=50&$orderby=start/dateTime&$select=id,subject,start,end,location,onlineMeeting,isOnlineMeeting,bodyPreview,webLink`);
+  return (j.value || []).map((x) => ({ id: x.id, origem: 'outlook', titulo: x.subject, inicio: x.start?.dateTime, fim: x.end?.dateTime, local: x.location?.displayName || '', link: x.onlineMeeting?.joinUrl || x.webLink, descricao: x.bodyPreview || '', teams: Boolean(x.isOnlineMeeting) }));
+}
+
+async function createEvent({ titulo, inicio, fim, descricao = '', local = '', teams = false }) {
+  if (!store.getSettings().permissoes.criarEventosAgenda) throw new Error('Criação de eventos desativada em Configurações > Permissões.');
+  const start = new Date(inicio);
+  const end = fim ? new Date(fim) : new Date(start.getTime() + 30 * 60_000);
+  const j = await graph('/me/events', { method: 'POST', body: JSON.stringify({ subject: titulo, body: { contentType: 'text', content: descricao }, location: { displayName: local }, start: { dateTime: start.toISOString(), timeZone: 'UTC' }, end: { dateTime: end.toISOString(), timeZone: 'UTC' }, isOnlineMeeting: teams, onlineMeetingProvider: teams ? 'teamsForBusiness' : undefined }) });
+  return { id: j.id, link: j.webLink };
+}
+
+async function listEmails({ max = 10 } = {}) {
+  const j = await graph(`/me/mailFolders/inbox/messages?$top=${max}&$select=id,subject,from,receivedDateTime,bodyPreview,isRead&$orderby=receivedDateTime desc`);
+  return (j.value || []).map((m) => ({ id: m.id, de: m.from?.emailAddress?.address, assunto: m.subject, data: m.receivedDateTime, resumo: m.bodyPreview, lido: m.isRead }));
+}
+
+async function sendEmail({ para, assunto, corpo }) {
+  if (!store.getSettings().permissoes.enviarEmails) throw new Error('Envio de e-mails desativado em Configurações > Permissões.');
+  await graph('/me/sendMail', { method: 'POST', body: JSON.stringify({ message: { subject: assunto, body: { contentType: 'Text', content: corpo }, toRecipients: String(para).split(/[;,]/).map((a) => ({ emailAddress: { address: a.trim() } })) } }) });
+  return { ok: true };
+}
+
+async function listChats({ max = 15 } = {}) {
+  const j = await graph(`/me/chats?$top=${max}&$expand=lastMessagePreview`);
+  return (j.value || []).map((c) => ({ id: c.id, tipo: c.chatType, topico: c.topic || '', ultima: c.lastMessagePreview?.body?.content?.replace(/<[^>]+>/g, '').slice(0, 300) || '', data: c.lastMessagePreview?.createdDateTime }));
+}
+
+module.exports = { connect, disconnect, connected, listEvents, createEvent, listEmails, sendEmail, listChats };

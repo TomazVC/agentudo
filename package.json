@@ -1,0 +1,104 @@
+{
+  "name": "agentudo",
+  "productName": "Agentudo",
+  "version": "1.0.0",
+  "description": "Agentudo — seu segundo cérebro no desktop: memória, agenda, conteúdo, marketing e mídia num só lugar.",
+  "main": "src/main/main.js",
+  "author": "TomazVC",
+  "license": "MIT",
+  "homepage": "https://github.com/TomazVC/agentudo",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/TomazVC/agentudo.git"
+  },
+  "scripts": {
+    "start": "electron .",
+    "check": "node scripts/check.js",
+    "dist": "electron-builder --publish never",
+    "dist:win": "electron-builder --win --publish never",
+    "release": "electron-builder --publish always"
+  },
+  "build": {
+    "appId": "br.com.grupothe.agentudo",
+    "productName": "Agentudo",
+    "copyright": "Agentudo",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "src/**/*",
+      "skills/**/*",
+      "skills-registry.json",
+      "build/icon.png",
+      "package.json"
+    ],
+    "asarUnpack": [
+      "node_modules/ffmpeg-static/**",
+      "node_modules/ffprobe-static/**",
+      "node_modules/sharp/**",
+      "node_modules/@img/**"
+    ],
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "TomazVC",
+        "repo": "agentudo",
+        "releaseType": "release"
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png",
+      "artifactName": "Agentudo-Setup-${version}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Agentudo"
+    },
+    "mac": {
+      "target": [
+        "dmg"
+      ],
+      "icon": "build/icon.png",
+      "category": "public.app-category.productivity",
+      "artifactName": "Agentudo-${version}-${arch}.${ext}"
+    },
+    "linux": {
+      "target": [
+        "AppImage"
+      ],
+      "icon": "build/icon.png",
+      "category": "Office",
+      "artifactName": "Agentudo-${version}.${ext}"
+    }
+  },
+  "dependencies": {
+    "@fontsource/nunito": "^5.1.0",
+    "adm-zip": "^0.5.16",
+    "electron-updater": "^6.3.9",
+    "ffmpeg-static": "^5.2.0",
+    "ffprobe-static": "^3.1.0",
+    "sharp": "^0.33.5"
+  },
+  "devDependencies": {
+    "electron": "^33.2.1",
+    "electron-builder": "^25.1.8"
+  },
+  "allowScripts": {
+    "electron@33.4.11": true,
+    "ffmpeg-static@5.3.0": true,
+    "sharp@0.33.5": true
+  }
+}
