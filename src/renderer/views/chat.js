@@ -1,10 +1,11 @@
-import { h, icone, api, on, md, toast, fmtData } from '../lib.js';
+import { h, icone, api, on, md, toast, fmtData, select, tentar } from '../lib.js';
 
 const NOMES = {
   buscar_memoria: 'buscando na memória', ler_nota: 'lendo nota', listar_notas: 'listando notas', salvar_nota: 'salvando nota', registrar_checkpoint: 'registrando checkpoint',
   usar_skill: 'carregando skill', listar_calendario: 'lendo calendário', adicionar_ao_calendario: 'adicionando ao calendário', atualizar_item_calendario: 'atualizando calendário', remover_item_calendario: 'removendo item',
   listar_eventos_agenda: 'lendo agenda', criar_evento_agenda: 'criando evento', listar_emails: 'lendo e-mails', enviar_email: 'enviando e-mail', listar_chats_teams: 'lendo Teams',
   listar_reunioes: 'listando reuniões', ler_reuniao: 'lendo reunião', buscar_drive: 'buscando no Drive', desempenho_semana: 'analisando desempenho', listar_referencias: 'lendo referências',
+  ler_documento: 'lendo documento', salvar_documento: 'salvando documento', consultar_granola: 'consultando o Granola',
   aplicar_preset_video: 'editando vídeo', aplicar_preset_imagem: 'editando imagem', gerar_voz: 'gerando voz', transcrever: 'transcrevendo', publicar: 'publicando', enviar_notificacao: 'notificando',
 };
 
@@ -25,7 +26,56 @@ export default async function chat(main, { params }) {
   const msgs = h('div', { class: 'msgs' }, msgsIn);
   const ta = h('textarea', { rows: 1, placeholder: 'Escreva para o Agentudo…  (Enter envia · Shift+Enter quebra linha)' });
   const btn = h('button', { class: 'btn pri', onclick: () => enviar() }, 'Enviar');
-  main.append(h('div', { class: 'chat' }, lado, h('div', { class: 'chat-main' }, msgs, h('div', { class: 'composer' }, h('div', { class: 'composer-in' }, ta, btn)))));
+
+  // Qual IA responde (muda a mesma opção de Configurações > Inteligência).
+  const cfg = await api('config.get');
+  const IAS = [['claude-conta', 'Claude (conta)'], ['chatgpt-conta', 'ChatGPT (conta)'], ['claude', 'Claude (chave de API)'], ['openai', 'ChatGPT (chave de API)']];
+  const ia = select(IAS, cfg.provider, { class: 'ia-select', title: 'Qual IA responde', onchange: async (e) => { await tentar(() => api('config.set', { provider: e.target.value })); toast(`Agora quem responde é: ${IAS.find(([k]) => k === e.target.value)[1]}`); } });
+
+  // Documentos anexados (o agente lê com ler_documento e salva versões novas com salvar_documento).
+  let anexos = [];
+  const chips = h('div', { class: 'anexos' });
+  const desenharAnexos = () => {
+    chips.innerHTML = '';
+    for (const f of anexos) chips.append(h('span', { class: 'anexo' }, icone('nota', 14), f.split(/[\\/]/).pop(), h('button', { class: 'btn ghost sm', title: 'Remover', onclick: () => { anexos = anexos.filter((x) => x !== f); desenharAnexos(); } }, '×')));
+    chips.style.display = anexos.length ? 'flex' : 'none';
+  };
+  const btnAnexar = h('button', { class: 'btn ghost sm', title: 'Anexar documentos para o agente ler ou editar (Word, PDF, Markdown, texto, CSV)', onclick: async () => {
+    const fs = await api('sistema.escolherArquivo', [{ name: 'Documentos', extensions: ['docx', 'pdf', 'md', 'txt', 'csv', 'json', 'html'] }], true);
+    if (fs?.length) { anexos = [...new Set([...anexos, ...fs])]; desenharAnexos(); ta.focus(); }
+  } }, icone('nota', 15), ' Anexar documento');
+
+  // Mensagem de voz: grava no microfone, transcreve e coloca o texto na caixa para você revisar e enviar.
+  let gravador = null; let pedacos = [];
+  const btnVoz = h('button', { class: 'btn ghost sm', title: 'Gravar mensagem de voz', onclick: () => (gravador ? pararGravacao() : gravar()) }, icone('voz', 15), ' Gravar voz');
+  async function gravar() {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      pedacos = [];
+      gravador = new MediaRecorder(stream, { mimeType: MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : 'audio/webm' });
+      gravador.ondataavailable = (e) => { if (e.data.size) pedacos.push(e.data); };
+      gravador.onstop = async () => {
+        stream.getTracks().forEach((t) => t.stop());
+        const blob = new Blob(pedacos, { type: gravador.mimeType });
+        gravador = null;
+        btnVoz.classList.remove('gravando'); btnVoz.lastChild.textContent = ' Transcrevendo…'; btnVoz.disabled = true;
+        try {
+          const r = await api('chat.transcreverVoz', new Uint8Array(await blob.arrayBuffer()), blob.type);
+          ta.value = (ta.value ? `${ta.value.trim()} ` : '') + r.texto;
+          ta.dispatchEvent(new Event('input')); ta.focus();
+          toast('Áudio transcrito: revise e aperte Enter para enviar.');
+        } catch (e) { toast(e.message, 'err'); }
+        finally { btnVoz.disabled = false; btnVoz.lastChild.textContent = ' Gravar voz'; }
+      };
+      gravador.start();
+      btnVoz.classList.add('gravando'); btnVoz.lastChild.textContent = ' Parar e transcrever';
+    } catch (e) { gravador = null; toast(`Não consegui usar o microfone: ${e.message}`, 'err'); }
+  }
+  function pararGravacao() { try { gravador?.stop(); } catch {} }
+
+  const barra = h('div', { class: 'composer-barra' }, h('span', { class: 'small muted' }, 'IA:'), ia, btnAnexar, btnVoz);
+  main.append(h('div', { class: 'chat' }, lado, h('div', { class: 'chat-main' }, msgs, h('div', { class: 'composer' }, h('div', { class: 'composer-box' }, barra, chips, h('div', { class: 'composer-in' }, ta, btn))))));
+  desenharAnexos();
 
   ta.addEventListener('input', () => { ta.style.height = 'auto'; ta.style.height = Math.min(220, ta.scrollHeight) + 'px'; });
   ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); enviar(); } });
@@ -67,8 +117,12 @@ export default async function chat(main, { params }) {
   }
 
   async function enviar() {
-    const texto = ta.value.trim();
-    if (!texto || enviando) return;
+    let texto = ta.value.trim();
+    if ((!texto && !anexos.length) || enviando) return;
+    if (anexos.length) {
+      texto = `${texto || 'Leia os documentos anexados e me diga o que você vê.'}\n\nDocumentos anexados (leia com ler_documento; se eu pedir edição, salve a nova versão com salvar_documento e me diga onde ficou):\n${anexos.map((f) => `- ${f}`).join('\n')}`;
+      anexos = []; desenharAnexos();
+    }
     enviando = true; btn.disabled = true;
     if (!conversaId && msgsIn.querySelector('.empty')) msgsIn.innerHTML = '';
     ta.value = ''; ta.style.height = 'auto';
@@ -105,3 +159,4 @@ export default async function chat(main, { params }) {
   else if (params?.rascunho) { ta.value = params.rascunho; ta.focus(); }
   void fmtData;
 }
+

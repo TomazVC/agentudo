@@ -18,15 +18,24 @@ const voice = require('./voice');
 const scheduler = require('./scheduler');
 const connectors = require('./connectors');
 const updater = require('./updater');
+const publicacao = require('./publicacao');
 const google = require('./integrations/google');
 const microsoft = require('./integrations/microsoft');
 const social = require('./integrations/social');
 const granola = require('./integrations/granola');
+const granolaMcp = require('./integrations/granola-mcp');
 
 const ICON = path.join(__dirname, '..', '..', 'build', 'icon.png');
 let win = null;
 let tray = null;
 let sair = false;
+
+function liberarMicrofone() {
+  const { session } = require('electron');
+  const local = (u) => String(u || '').startsWith('file:');
+  session.defaultSession.setPermissionRequestHandler((wc, permissao, cb, detalhes) => cb(permissao === 'media' && local(detalhes?.requestingUrl || wc.getURL()) && (detalhes?.mediaTypes || ['audio']).every((t) => t === 'audio')));
+  session.defaultSession.setPermissionCheckHandler((wc, permissao, origem) => permissao === 'media' && local(origem || wc?.getURL()));
+}
 
 function criarJanela() {
   win = new BrowserWindow({
@@ -112,6 +121,8 @@ const API = {
 
   'chat.lista': () => conversas.all().map(({ id, titulo, atualizadoEm }) => ({ id, titulo, atualizadoEm })),
   'chat.abrir': (id) => conversas.all().find((c) => c.id === id) || null,
+  'chat.transcreverVoz': (bytes, mime) => require('./ditado').transcrever(bytes, mime),
+  'chat.provedor': () => { try { return llm.provedor(); } catch { return null; } },
   'chat.apagar': (id) => { conversas.save(conversas.all().filter((c) => c.id !== id)); return true; },
   'chat.enviar': async (id, texto) => {
     const all = conversas.all();
@@ -130,17 +141,20 @@ const API = {
   'editorial.adicionar': (o) => editorial.add(o),
   'editorial.atualizar': (id, p) => editorial.update(id, p),
   'editorial.remover': (id) => editorial.remove(id),
-  'editorial.opcoes': () => ({ status: editorial.STATUS, formatos: editorial.FORMATOS, canais: editorial.CANAIS }),
+  'editorial.calendarios': () => editorial.calendarios(),
+  'editorial.salvarCalendario': (c) => editorial.salvarCalendario(c),
+  'editorial.removerCalendario': (id, o) => editorial.removerCalendario(id, o || {}),
+  'editorial.opcoes': () => ({ status: editorial.STATUS, formatos: editorial.FORMATOS, canais: editorial.CANAIS, cores: editorial.CORES, calendarios: editorial.calendarios() }),
   'editorial.enviarParaAgenda': async (id, onde) => {
     const it = editorial.list().find((x) => x.id === id);
     if (!it) throw new Error('Item não encontrado.');
     const inicio = `${it.data}T${it.hora || '09:00'}:00-03:00`;
     const alvo = onde === 'outlook' ? microsoft : google;
-    return alvo.createEvent({ titulo: `${it.titulo} (${it.formato} · ${it.canal})`, inicio, descricao: [it.notas, it.legenda].filter(Boolean).join('\n\n') });
+    return alvo.createEvent({ titulo: `${it.titulo} (${it.formato} · ${it.canal}${it.calendarioNome ? ' · ' + it.calendarioNome : ''})`, inicio, descricao: [it.notas, it.legenda].filter(Boolean).join('\n\n') });
   },
 
   'agenda.eventos': (o) => tools.eventosAgenda(o || {}),
-  'conexoes.status': () => ({ google: google.connected(), microsoft: microsoft.connected(), granola: granola.disponivel(), claude: connectors.status(), segredos: store.secretStatus() }),
+  'conexoes.status': () => ({ google: google.connected(), microsoft: microsoft.connected(), granola: granola.disponivel() || granolaMcp.conectado(), granolaMcp: granolaMcp.conectado(), claude: connectors.status(), segredos: store.secretStatus() }),
   'google.conectar': () => google.connect(),
   'google.desconectar': () => google.disconnect(),
   'microsoft.conectar': () => microsoft.connect(),
@@ -148,6 +162,9 @@ const API = {
   'emails.listar': (origem) => (origem === 'outlook' ? microsoft.listEmails({}) : google.listEmails({})),
   'teams.chats': () => microsoft.listChats(),
   'granola.listar': () => granola.listar({ limite: 30 }),
+  'granola.conectar': () => granolaMcp.conectar(),
+  'granola.desconectar': () => granolaMcp.desconectar(),
+  'granola.recentes': (dias) => granolaMcp.reunioesRecentes({ dias: dias || 14 }),
   'granola.ler': (id) => granola.ler(id),
   'granola.salvarNoVault': (id) => { const r = granola.ler(id); return memory.saveNote({ titulo: `Reunião — ${r.titulo || id}`, pasta: 'Reunioes', tags: ['reuniao', 'granola'], conteudo: `Data: ${r.data || ''}\nFonte: Granola (cache local)\n\n${r.texto}` }); },
 
@@ -160,6 +177,16 @@ const API = {
     return llm.completar({ prompt: `Analise o desempenho da semana e escreva em pt-BR: 1) os 3 conteúdos que mais performaram e por quê; 2) padrões (formato, tema, gancho, horário); 3) o que repetir e o que evitar na próxima semana; 4) 5 ideias de pauta derivadas dos vencedores. Seja direto, em tópicos.\n\n${JSON.stringify(resumo).slice(0, 20000)}` });
   },
   'publicar': async (o) => tools.executar('publicar', o),
+  'publicacao.perfis': (rede) => publicacao.perfis(rede),
+  'publicacao.salvarPerfil': (p) => publicacao.salvarPerfil(p),
+  'publicacao.removerPerfil': (id) => publicacao.removerPerfil(id),
+  'publicacao.testarPerfil': (id) => publicacao.testarPerfil(id),
+  'publicacao.conectarYoutube': (id) => publicacao.conectarYoutube(id),
+  'publicacao.playlists': (id) => publicacao.playlists(id),
+  'publicacao.publicar': (dados) => publicacao.publicar(dados, { confirmar }),
+  'publicacao.agendados': () => publicacao.agendados(),
+  'publicacao.cancelarAgendado': (id) => publicacao.cancelarAgendado(id),
+  'publicacao.removerRegistro': (id) => publicacao.removerRegistro(id),
 
   'media.presets': () => ({ video: media.VIDEO_PRESETS, imagem: media.IMAGEM_PRESETS }),
   'media.video': (o, job) => media.aplicarPresetVideo(o, progresso(job)),
@@ -246,6 +273,7 @@ app.on('window-all-closed', () => { /* continua na bandeja para enviar notifica�
 app.on('activate', () => mostrar());
 
 app.whenReady().then(() => {
+  liberarMicrofone();
   criarJanela();
   criarTray();
   scheduler.iniciar(notificar);

@@ -67,6 +67,7 @@ export default async function config(el, { params }) {
         linha('video', 'Vídeos editados e legendas', 'Resultados do Estúdio (Reels, cortes, GIFs, legendas .srt).', 'Padrão: pasta “Agentudo-editados” ao lado do vídeo original'),
         linha('imagem', 'Imagens editadas', 'Posts, stories, carrosséis, thumbnails e marcas d’água.', 'Padrão: pasta “Agentudo-editados” ao lado da imagem original'),
         linha('voz', 'Narrações (voz)', 'Áudios gerados na tela Voz.', 'Padrão: Documentos/Agentudo/Voz'),
+        linha('documentos', 'Documentos editados', 'Versões novas dos documentos que o agente edita na conversa.', 'Padrão: a mesma pasta do documento original'),
         linha('projetos', 'Projetos do Claude Code', 'Pasta de trabalho quando uma skill roda no Claude Code (ex.: video-edit).', projPadrao),
       );
     } else if (aba === 'memoria') {

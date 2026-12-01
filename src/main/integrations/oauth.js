@@ -17,6 +17,8 @@ const PAGINA_OK = `<!doctype html><meta charset="utf-8"><title>Agentudo</title>
  * @param {string[]} o.scopes
  * @param {object} [o.extraAuth] parâmetros extras de autorização
  * @param {string} [o.host] '127.0.0.1' ou 'localhost'
+ * @param {string} [o.caminho] caminho do redirect (ex.: '/callback')
+ * @param {(redirectUri:string)=>Promise<string>} [o.registrar] registro dinâmico do cliente (RFC 7591); devolve o client_id
  */
 function authorize(o) {
   const { shell } = require('electron');
@@ -39,22 +41,26 @@ function authorize(o) {
           grant_type: 'authorization_code',
           code: url.searchParams.get('code'),
           redirect_uri: redirectUri,
-          client_id: o.clientId,
+          client_id: clientId,
           code_verifier: verifier,
         });
         if (o.clientSecret) body.set('client_secret', o.clientSecret);
         const r = await fetch(o.tokenUrl, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body });
         const j = await r.json();
         if (!r.ok) throw new Error(j.error_description || j.error || `Falha no token (${r.status})`);
-        resolve({ ...j, obtido_em: Date.now() });
+        resolve({ ...j, obtido_em: Date.now(), client_id: clientId });
       } catch (e) { reject(e); }
     });
     let redirectUri = '';
+    let clientId = o.clientId;
     const timer = setTimeout(() => { server.close(); reject(new Error('Tempo esgotado aguardando a autorização no navegador.')); }, 5 * 60_000);
-    server.listen(0, host, () => {
-      redirectUri = `http://${host}:${server.address().port}`;
+    server.listen(0, host, async () => {
+      redirectUri = `http://${host}:${server.address().port}${o.caminho || ''}`;
+      if (o.registrar) {
+        try { clientId = await o.registrar(redirectUri); } catch (e) { clearTimeout(timer); server.close(); return reject(e); }
+      }
       const params = new URLSearchParams({
-        client_id: o.clientId,
+        client_id: clientId,
         response_type: 'code',
         redirect_uri: redirectUri,
         scope: o.scopes.join(' '),

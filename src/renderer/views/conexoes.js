@@ -71,10 +71,11 @@ export default async function conexoes(el, { ir }) {
           h('button', { class: `btn sm ${st.microsoft ? '' : 'pri'}`, onclick: async () => { toast('Abrindo o navegador: escolha a conta que você usa no Outlook e no Teams.'); const r = await tentar(() => api('microsoft.conectar')); if (r) { toast(r.conta ? `Conectado como ${r.conta.email}` : 'Microsoft 365 conectado!'); render(); } } }, st.microsoft ? 'Trocar de conta' : '2. Entrar com Microsoft'),
           st.microsoft ? contaMicrosoft(cfg.microsoft.conta) : null],
           ['Acesse entra.microsoft.com › Registros de aplicativo › Novo registro.', 'Em Autenticação, adicione a plataforma “Aplicativos móveis e da área de trabalho” com o URI http://localhost e ative “Permitir fluxos de cliente público”.', 'Em Permissões de API (Microsoft Graph, delegadas): Calendars.ReadWrite, Mail.Read, Mail.Send, Chat.Read, OnlineMeetings.Read, Team.ReadBasic.All, User.Read, offline_access.', 'Copie o Application (client) ID e o tenant; em contas corporativas, o admin pode precisar consentir.']),
-        bloco('', 'Granola', 'Lê as notas de reunião do app Granola instalado neste computador (somente leitura) e as reuniões já organizadas no THE-Memory.', st.granola, [
-          h('button', { class: 'btn sm', onclick: () => form('Granola', [{ k: 'caminho', label: 'Arquivo de cache (opcional)', valor: cfg.granola.caminho, hint: 'deixe vazio para detectar automaticamente' }], (v) => api('config.set', { granola: { caminho: v.caminho } })) }, 'Ajustar'),
-          h('button', { class: 'btn sm', onclick: () => ir('skills') }, 'Granola MCP no Claude')],
-          ['Instale e use o app Granola normalmente neste computador.', 'O Agentudo detecta o cache local automaticamente.', 'Para acesso completo via nuvem, ligue o conector MCP do Granola em Skills › Catálogo.']),
+        bloco('', 'Granola', 'Notas, transcrições, decisões e ações das suas reuniões, pela sua conta do Granola (conector oficial). As reuniões já organizadas no THE-Memory também aparecem.', st.granolaMcp, [
+          st.granolaMcp ? h('button', { class: 'btn sm', onclick: async () => { await api('granola.desconectar'); render(); } }, 'Desconectar') : null,
+          h('button', { class: `btn sm ${st.granolaMcp ? '' : 'pri'}`, onclick: async () => { toast('Abrindo o navegador: entre com a sua conta do Granola.'); const r = await tentar(() => api('granola.conectar')); if (r) { toast(r.ferramentas?.length ? `Granola conectado (${r.ferramentas.length} ferramentas)` : 'Granola conectado'); render(); } } }, st.granolaMcp ? 'Entrar de novo' : 'Entrar com Granola'),
+          h('button', { class: 'btn sm', onclick: () => ir('skills') }, 'Granola no Claude Desktop')],
+          ['Clique em “Entrar com Granola” e faça login no navegador com a mesma conta do app Granola.', 'Pronto: as reuniões aparecem em Agenda e reuniões › Reuniões, e o agente passa a consultar notas e transcrições.', 'O app Granola novo guarda o cache local criptografado; por isso o Agentudo usa o conector oficial.']),
       ),
       h('h2', {}, 'Redes sociais e métricas'),
       h('div', { class: 'grid g2' },

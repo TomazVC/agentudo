@@ -20,16 +20,20 @@ const DEFS = [
   { name: 'salvar_nota', description: 'Salva uma nota nova no segundo cérebro (pasta Agentudo do vault). Use para ideias, aprendizados, roteiros, decisões.', parameters: S({ titulo: str('título'), conteudo: str('conteúdo em Markdown'), pasta: str('subpasta: Notas, Ideias, Roteiros, Referencias, Marketing, Reunioes, Diario'), tags: { type: 'array', items: { type: 'string' } } }, ['titulo', 'conteudo']) },
   { name: 'registrar_checkpoint', description: 'Registra um checkpoint de sessão na THE-Memory (Codex/Sessoes) seguindo o PROTOCOLO.md. Pede confirmação ao usuário.', parameters: S({ titulo: str('título'), projeto: str('projeto'), aprendido: { type: 'array', items: { type: 'string' } }, alterado: { type: 'array', items: { type: 'string' } }, decisoes: { type: 'array', items: { type: 'string' } }, hipoteses: { type: 'array', items: { type: 'string' } }, pendencias: { type: 'array', items: { type: 'string' } }, referencias: { type: 'array', items: { type: 'string' } } }, ['titulo']) },
   { name: 'usar_skill', description: 'Carrega as instruções completas de uma skill da lista para seguir na tarefa atual.', parameters: S({ nome: str('nome da skill') }, ['nome']) },
-  { name: 'listar_calendario', description: 'Lista itens do calendário editorial.', parameters: S({ de: str('AAAA-MM-DD'), ate: str('AAAA-MM-DD'), status: str(editorial.STATUS.join('|')), canal: str(editorial.CANAIS.join('|')) }) },
-  { name: 'adicionar_ao_calendario', description: 'Adiciona item ao calendário editorial.', parameters: S({ titulo: str('título do conteúdo'), data: str('AAAA-MM-DD'), hora: str('HH:MM'), canal: str(editorial.CANAIS.join('|')), formato: str(editorial.FORMATOS.join('|')), status: str(editorial.STATUS.join('|')), pilar: str('pilar de conteúdo'), responsavel: str('responsável'), notas: str('observações'), roteiro: str('roteiro'), legenda: str('legenda') }, ['titulo', 'data']) },
-  { name: 'atualizar_item_calendario', description: 'Atualiza um item do calendário editorial (status, data, roteiro, legenda…).', parameters: S({ id: str('id do item'), campos: { type: 'object', description: 'campos a alterar' } }, ['id', 'campos']) },
+  { name: 'listar_calendario', description: 'Lista itens do calendário editorial. Filtre por calendario (nome ou id) ou calendarios (lista).', parameters: S({ de: str('AAAA-MM-DD'), ate: str('AAAA-MM-DD'), status: str(editorial.STATUS.join('|')), canal: str(editorial.CANAIS.join('|')), calendario: str('nome ou id do calendário (ex.: LinkedIn THE)'), calendarios: { type: 'array', items: { type: 'string' }, description: 'nomes ou ids de calendários' } }) },
+  { name: 'adicionar_ao_calendario', description: 'Adiciona item ao calendário editorial. Informe calendario (nome ou id); veja listar_calendarios_editoriais.', parameters: S({ titulo: str('título do conteúdo'), data: str('AAAA-MM-DD'), hora: str('HH:MM'), calendario: str('nome ou id do calendário (ex.: Instagram Dani)'), canal: str(editorial.CANAIS.join('|')), formato: str(editorial.FORMATOS.join('|')), status: str(editorial.STATUS.join('|')), pilar: str('pilar de conteúdo'), responsavel: str('responsável'), notas: str('observações'), roteiro: str('roteiro'), legenda: str('legenda') }, ['titulo', 'data']) },
+  { name: 'atualizar_item_calendario', description: 'Atualiza um item do calendário editorial (status, data, roteiro, legenda, calendario…).', parameters: S({ id: str('id do item'), campos: { type: 'object', description: 'campos a alterar; use calendario (nome ou id) para mover de calendário' } }, ['id', 'campos']) },
   { name: 'remover_item_calendario', description: 'Remove item do calendário editorial (pede confirmação).', parameters: S({ id: str('id do item') }, ['id']) },
+  { name: 'listar_calendarios_editoriais', description: 'Lista os calendários editoriais (id, nome, cor, canal).', parameters: S({}) },
   { name: 'listar_eventos_agenda', description: 'Lista compromissos da agenda (Google Agenda e Outlook/Teams) num período.', parameters: S({ de: str('data/hora ISO inicial'), ate: str('data/hora ISO final') }) },
   { name: 'criar_evento_agenda', description: 'Cria evento na agenda Google ou Outlook (pede confirmação).', parameters: S({ titulo: str('título'), inicio: str('ISO 8601 com fuso, ex.: 2026-12-03T10:00:00-03:00'), fim: str('ISO 8601'), descricao: str('descrição'), local: str('local'), onde: str('google|outlook'), teams: { type: 'boolean', description: 'criar reunião do Teams (Outlook)' } }, ['titulo', 'inicio']) },
   { name: 'listar_emails', description: 'Lista e-mails recentes do Gmail ou Outlook.', parameters: S({ origem: str('gmail|outlook'), consulta: str('consulta do Gmail, ex.: is:unread newer_than:1d'), max: numero('quantidade') }) },
   { name: 'enviar_email', description: 'Envia e-mail pelo Gmail ou Outlook (pede confirmação).', parameters: S({ origem: str('gmail|outlook'), para: str('destinatários'), assunto: str('assunto'), corpo: str('texto') }, ['para', 'assunto', 'corpo']) },
   { name: 'listar_chats_teams', description: 'Lista conversas recentes do Microsoft Teams.', parameters: S({}) },
-  { name: 'listar_reunioes', description: 'Lista reuniões do Granola (cache local) e reuniões já organizadas no THE-Memory.', parameters: S({ limite: numero('quantidade') }) },
+  { name: 'ler_documento', description: 'Lê um documento do computador (Word .docx, PDF, Markdown, texto, CSV, JSON, HTML) e devolve o texto. Use para documentos anexados pelo usuário.', parameters: S({ caminho: str('caminho completo do arquivo') }, ['caminho']) },
+  { name: 'salvar_documento', description: 'Salva a versão editada de um documento como arquivo NOVO (nunca sobrescreve o original). Escreva o conteúdo em Markdown; em .docx títulos, listas, negrito e itálico viram formatação do Word. formato: docx, md, txt, html, csv ou json (padrão: o do original). PDF vira .docx.', parameters: S({ conteudo: str('conteúdo completo da nova versão'), original: str('caminho do documento original (opcional)'), nome: str('nome do arquivo novo, sem extensão (opcional)'), formato: str('docx | md | txt | html | csv | json') }, ['conteudo']) },
+  { name: 'listar_reunioes', description: 'Lista reuniões: do Granola (conta conectada; ou cache local antigo) e as já organizadas no THE-Memory.', parameters: S({ limite: numero('quantidade'), dias: numero('quantos dias para trás (padrão 14)') }) },
+  { name: 'consultar_granola', description: 'Usa o conector oficial do Granola (notas, transcrições, decisões e ações de reuniões). Sem "ferramenta", lista as ferramentas disponíveis com seus parâmetros. Exemplos de ferramentas: list_meetings, get_meetings, search_transcripts, get_meeting_transcript.', parameters: S({ ferramenta: str('nome da ferramenta do Granola'), argumentos: { type: 'object', description: 'argumentos da ferramenta' } }) },
   { name: 'ler_reuniao', description: 'Lê as notas de uma reunião (id do Granola ou caminho .md do vault).', parameters: S({ id: str('id ou caminho') }, ['id']) },
   { name: 'buscar_drive', description: 'Busca arquivos no Google Drive.', parameters: S({ consulta: str('texto') }, ['consulta']) },
   { name: 'desempenho_semana', description: 'Ranking dos vídeos, carrosséis e posts que mais performaram (Instagram, Facebook, LinkedIn, YouTube, Metricool, CSV importado).', parameters: S({ dias: numero('janela em dias (padrão 7)') }) },
@@ -38,7 +42,8 @@ const DEFS = [
   { name: 'aplicar_preset_imagem', description: 'Edita imagem local: post-feed, story, carrossel-dividir, thumbnail-youtube, marca-dagua, pb-editorial, comprimir-web, linkedin-post.', parameters: S({ arquivo: str('caminho da imagem'), preset: str('id do preset'), opcoes: { type: 'object', description: 'slides, logo' } }, ['arquivo', 'preset']) },
   { name: 'gerar_voz', description: 'Gera narração (voiceover) com a voz aprendida. Estilos: narracao-documental, reels-energetico, calmo-explicativo, institucional, conversa. Pausas: [pausa 1s].', parameters: S({ texto: str('texto a narrar'), estilo: str('estilo') }, ['texto']) },
   { name: 'transcrever', description: 'Transcreve áudio/vídeo local (Whisper).', parameters: S({ arquivo: str('caminho') }, ['arquivo']) },
-  { name: 'publicar', description: 'Publica conteúdo numa rede (pede confirmação). instagram: tipo imagem|reels|carrossel + urls públicas; facebook: arquivo local opcional; linkedin: texto + arquivo de imagem opcional; youtube: arquivo de vídeo.', parameters: S({ rede: str('instagram|facebook|linkedin|youtube'), legenda: str('legenda/texto'), tipo: str('imagem|reels|carrossel'), urls: { type: 'array', items: { type: 'string' } }, arquivo: str('arquivo local'), titulo: str('título (YouTube)') }, ['rede']) },
+  { name: 'listar_perfis_publicacao', description: 'Lista os perfis de publicação (Instagram, LinkedIn, YouTube) com id e nome. Use antes de publicar.', parameters: S({ rede: str('instagram|linkedin|youtube (opcional)') }) },
+  { name: 'publicar', description: 'Publica ou agenda um post em um ou mais perfis (pede confirmação). instagram: tipo imagem|carrossel|reels|story + urls públicas (JPG/MP4), legenda, primeiroComentario. linkedin: tipo texto|imagem|imagens|video|documento|artigo|enquete + legenda, arquivos locais, titulo, artigo {url,titulo,descricao}, enquete {pergunta,opcoes,duracao}. youtube: arquivo de vídeo local, titulo, legenda (descrição), tags, privacidade, shorts. agendarPara (ISO) agenda; no YouTube vira publicação programada.', parameters: S({ rede: str('instagram|linkedin|youtube'), perfis: { type: 'array', items: { type: 'string' }, description: 'ids ou nomes dos perfis (listar_perfis_publicacao)' }, tipo: str('formato (ver descrição)'), legenda: str('legenda/texto/descrição'), urls: { type: 'array', items: { type: 'string' }, description: 'Instagram: links públicos das mídias' }, arquivos: { type: 'array', items: { type: 'string' }, description: 'LinkedIn: arquivos locais' }, arquivo: str('YouTube: vídeo local'), titulo: str('título (YouTube; vídeo/documento do LinkedIn)'), primeiroComentario: str('Instagram'), tags: str('YouTube: tags separadas por vírgula'), privacidade: str('YouTube: public|unlisted|private'), shorts: { type: 'boolean' }, visibilidade: str('LinkedIn: PUBLIC|CONNECTIONS'), artigo: { type: 'object', description: 'LinkedIn: { url, titulo, descricao }' }, enquete: { type: 'object', description: 'LinkedIn: { pergunta, opcoes (2-4), duracao: ONE_DAY|THREE_DAYS|SEVEN_DAYS|FOURTEEN_DAYS }' }, agendarPara: str('ISO 8601 com fuso (opcional)') }, ['rede']) },
   { name: 'enviar_notificacao', description: 'Mostra uma notificação no computador agora.', parameters: S({ titulo: str('título'), mensagem: str('mensagem') }, ['titulo', 'mensagem']) },
 ];
 
@@ -67,6 +72,7 @@ async function executar(nome, a = {}) {
         return memory.saveCheckpoint(a);
       case 'usar_skill': { const s = skills.ler(a.nome); return { nome: s.nome, instrucoes: s.instrucoes }; }
       case 'listar_calendario': return { itens: editorial.list(a) };
+      case 'listar_calendarios_editoriais': return { calendarios: editorial.calendarios() };
       case 'adicionar_ao_calendario': return editorial.add(a);
       case 'atualizar_item_calendario': return editorial.update(a.id, a.campos || {});
       case 'remover_item_calendario':
@@ -84,7 +90,19 @@ async function executar(nome, a = {}) {
         return (a.origem === 'outlook' ? require('./integrations/microsoft') : require('./integrations/google')).sendEmail(a);
       }
       case 'listar_chats_teams': return { chats: await require('./integrations/microsoft').listChats() };
-      case 'listar_reunioes': return require('./integrations/granola').listar(a);
+      case 'ler_documento': return require('./documentos').ler(a.caminho);
+      case 'salvar_documento': return require('./documentos').salvar(a);
+      case 'listar_reunioes': {
+        const local = require('./integrations/granola').listar(a);
+        const gm = require('./integrations/granola-mcp');
+        if (gm.conectado()) { try { return { ...local, granolaConta: await gm.reunioesRecentes({ dias: a.dias || 14 }) }; } catch (e) { return { ...local, avisoGranola: e.message }; } }
+        return local;
+      }
+      case 'consultar_granola': {
+        const gm = require('./integrations/granola-mcp');
+        if (!a.ferramenta) return { ferramentas: (await gm.listarFerramentas()).map((f) => ({ nome: f.name, descricao: f.description, parametros: f.inputSchema?.properties })) };
+        return { resultado: (await gm.chamar(a.ferramenta, a.argumentos || {})).slice(0, 60000) };
+      }
       case 'ler_reuniao': return require('./integrations/granola').ler(a.id);
       case 'buscar_drive': return { arquivos: await require('./integrations/google').searchDrive(a) };
       case 'desempenho_semana': { const r = await require('./integrations/social').semana(a); const { itens, ...resto } = r; return { ...resto, totalItens: itens.length }; }
@@ -93,16 +111,8 @@ async function executar(nome, a = {}) {
       case 'aplicar_preset_imagem': return require('./media').aplicarPresetImagem(a);
       case 'gerar_voz': return require('./voice').gerarVoz(a);
       case 'transcrever': return require('./media').transcrever({ arquivo: a.arquivo });
-      case 'publicar': {
-        if (!store.getSettings().permissoes.publicarRedes) return { erro: 'Publicação desativada em Configurações > Permissões.' };
-        if (!(await confirmador(`Publicar no ${a.rede}?\n\n${String(a.legenda || a.titulo || '').slice(0, 500)}`))) return { erro: 'Usuário não confirmou a publicação.' };
-        const social = require('./integrations/social');
-        if (a.rede === 'instagram') return social.publicarInstagram(a);
-        if (a.rede === 'facebook') return social.publicarFacebook(a);
-        if (a.rede === 'linkedin') return social.publicarLinkedin({ texto: a.legenda, arquivo: a.arquivo });
-        if (a.rede === 'youtube') return require('./integrations/google').uploadYoutube({ arquivo: a.arquivo, titulo: a.titulo || 'Vídeo', descricao: a.legenda });
-        return { erro: 'Rede não suportada.' };
-      }
+      case 'listar_perfis_publicacao': return { perfis: require('./publicacao').perfis(a.rede).map(({ id, rede, nome, conectado }) => ({ id, rede, nome, conectado })) };
+      case 'publicar': return require('./publicacao').publicar(a, { confirmar: confirmador });
       case 'enviar_notificacao': notificador(a.titulo, a.mensagem); return { ok: true };
       default: return { erro: `Ferramenta desconhecida: ${nome}` };
     }

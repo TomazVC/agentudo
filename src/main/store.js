@@ -48,7 +48,7 @@ const DEFAULT_SETTINGS = {
   voz: { provedor: 'elevenlabs', vozPadrao: '' },
   skillsExtras: [],
   // Onde salvar o que o Agentudo gera. Vazio = padrão (vídeo/imagem: pasta Agentudo-editados ao lado do original).
-  pastas: { video: '', imagem: '', voz: '', projetos: '' },
+  pastas: { video: '', imagem: '', voz: '', projetos: '', documentos: '' },
   iniciarComSistema: false,
 };
 

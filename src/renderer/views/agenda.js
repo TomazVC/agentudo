@@ -1,29 +1,42 @@
 import { h, icone, api, pageHead, empty, fmtData, md, modal, tentar, toast } from '../lib.js';
 
 export default async function agenda(el, { ir }) {
-  const st = await api('conexoes.status');
+  let st = await api('conexoes.status');
   const tabs = h('div', { class: 'tabs' });
   const corpo = h('div');
   let aba = 'agenda';
   el.append(
     pageHead('Agenda e reuniões', 'Google Agenda, Outlook, Teams, Gmail e Granola num lugar só.',
       h('button', { class: 'btn', onclick: () => ir('chat', { texto: 'Resuma minha agenda de hoje e amanhã e me diga como me preparar para cada compromisso, consultando a memória.' }) }, 'Preparar meu dia'),
+      h('button', { class: 'btn', title: 'Busca de novo a agenda, as reuniões, os e-mails e o Teams', onclick: () => render(true) }, icone('atualizar', 15), ' Atualizar'),
       h('button', { class: 'btn', onclick: () => ir('conexoes') }, 'Conexões')),
     h('div', { style: { marginBottom: '14px' } }, tabs), corpo);
 
   const abas = [['agenda', 'Agenda'], ['reunioes', 'Reuniões'], ['emails', 'E-mails'], ['teams', 'Teams']];
   const desenharTabs = () => { tabs.innerHTML = ''; for (const [k, l] of abas) tabs.append(h('button', { class: `tab ${aba === k ? 'on' : ''}`, onclick: () => { aba = k; desenharTabs(); render(); } }, l)); };
 
-  async function render() {
+  // Aviso com botão de reconectar quando a renovação do acesso falha (evita desconectar e conectar na mão).
+  const avisoConta = (msg) => {
+    const precisaReconectar = /renovar|reconect|AADSTS|invalid_grant|expired|expirad/i.test(msg);
+    const conta = /google|gmail/i.test(msg) ? 'google' : 'microsoft';
+    return h('div', { class: 'card flat', style: { marginTop: '10px' } }, h('p', { class: 'small', style: { margin: '0 0 8px' } }, msg),
+      precisaReconectar ? h('button', { class: 'btn sm pri', onclick: async () => { toast('Abrindo o navegador para entrar de novo…'); const r = await tentar(() => api(`${conta}.conectar`)); if (r) { toast('Conectado de novo'); render(true); } } }, `Entrar de novo (${conta === 'google' ? 'Google' : 'Microsoft'})`) : null);
+  };
+
+  const avisoGranola = (msg) => h('div', { class: 'card flat', style: { marginTop: '6px' } }, h('p', { class: 'small', style: { margin: '0 0 8px' } }, msg),
+    h('button', { class: 'btn sm pri', onclick: async () => { toast('Abrindo o navegador: entre com a sua conta do Granola.'); const r = await tentar(() => api('granola.conectar')); if (r) { toast('Granola conectado'); render(true); } } }, 'Entrar com Granola'));
+
+  async function render(recarregar = false) {
+    if (recarregar) st = await api('conexoes.status');
     corpo.innerHTML = '';
     const card = h('div', { class: 'card' }, h('div', { class: 'empty' }, 'Carregando…'));
     corpo.append(card);
-    const set = (...n) => { card.innerHTML = ''; card.append(...n); };
+    const set = (...n) => { card.innerHTML = ''; card.append(...n.flat().filter((x) => x !== null && x !== undefined && x !== false)); };
     try {
       if (aba === 'agenda') {
         if (!st.google && !st.microsoft) return set(empty('conexoes', 'Conecte o Google ou o Microsoft 365 para ver sua agenda.', h('button', { class: 'btn pri', onclick: () => ir('conexoes') }, 'Conectar')));
         const r = await api('agenda.eventos', { de: new Date(new Date().setHours(0, 0, 0, 0)).toISOString(), ate: new Date(Date.now() + 14 * 864e5).toISOString() });
-        if (!r.eventos.length) return set(empty('agenda', 'Nenhum compromisso nos próximos 14 dias.'));
+        if (!r.eventos.length) return set(empty('agenda', 'Nenhum compromisso nos próximos 14 dias.'), r.avisos.map(avisoConta));
         let dia = '';
         const nodes = [];
         for (const e of r.eventos) {
@@ -34,15 +47,22 @@ export default async function agenda(el, { ir }) {
             h('button', { class: 'btn sm', onclick: () => ir('chat', { texto: `Me prepare para o compromisso "${e.titulo}" em ${e.inicio}. Busque na memória tudo relacionado (pessoas, projeto, decisões e pendências).` }) }, 'Preparar'),
             e.link ? h('button', { class: 'btn sm', onclick: () => api('sistema.link', e.link) }, 'Abrir') : null));
         }
-        set(...nodes, r.avisos.length ? h('p', { class: 'small muted' }, r.avisos.join(' · ')) : null);
+        set(...nodes, r.avisos.map(avisoConta));
       } else if (aba === 'reunioes') {
         const r = await api('granola.listar');
-        const nodes = [h('div', { class: 'row between' }, h('h2', {}, 'Granola'), h('span', { class: `pill ${r.granolaLocal ? 'ok' : ''}` }, r.granolaLocal ? 'app Granola detectado' : 'Granola não detectado neste PC'))];
-        if (r.reunioes.length) nodes.push(...r.reunioes.map((m) => h('div', { class: 'li' }, h('div', { class: 'grow' }, h('div', { class: 't' }, m.titulo), h('div', { class: 'd' }, `${fmtData(m.data)} · ${m.resumo.replace(/\s+/g, ' ').slice(0, 120)}`)),
-          h('button', { class: 'btn sm', onclick: () => ver(m.id) }, 'Ver'),
-          h('button', { class: 'btn sm', onclick: async () => { const s = await tentar(() => api('granola.salvarNoVault', m.id)); if (s) toast(`Salvo em ${s.caminho}`); } }, 'Memória'),
-          h('button', { class: 'btn sm', onclick: () => ir('chat', { texto: `Use a skill reuniao-granola-teams. Leia a reunião ${m.id} (ler_reuniao) e extraia decisões, pendências com responsáveis e prazos; sugira itens para a agenda.` }) }, 'Ações'))));
-        else nodes.push(h('p', { class: 'muted small' }, 'Sem reuniões no cache local do Granola. O Granola também pode ser ligado ao Claude Desktop via Skills > Catálogo > Granola (MCP).'));
+        const nodes = [h('div', { class: 'row between' }, h('h2', {}, 'Granola'), h('span', { class: `pill ${st.granolaMcp ? 'ok' : ''}` }, st.granolaMcp ? 'conta conectada' : 'não conectado'))];
+        if (st.granolaMcp) {
+          const caixa = h('div', {}, h('p', { class: 'muted small' }, 'Buscando reuniões dos últimos 14 dias…'));
+          nodes.push(caixa, h('div', { class: 'row', style: { marginTop: '8px' } },
+            h('button', { class: 'btn sm', onclick: () => ir('chat', { texto: 'Use consultar_granola para ver minhas reuniões da última semana e me dê, para cada uma, decisões e pendências com responsáveis e prazos.' }) }, 'Resumo com IA'),
+            h('button', { class: 'btn sm', onclick: () => ir('chat', { rascunho: 'Procure nas transcrições do Granola (consultar_granola, search_transcripts) o que foi dito sobre ' }) }, 'Perguntar sobre uma reunião')));
+          api('granola.recentes', 14).then((g) => { caixa.innerHTML = ''; caixa.append(md(String(g.texto || '').slice(0, 20000))); }).catch((e) => { caixa.innerHTML = ''; caixa.append(avisoGranola(e.message)); });
+        } else if (r.reunioes.length) {
+          nodes.push(...r.reunioes.map((m) => h('div', { class: 'li' }, h('div', { class: 'grow' }, h('div', { class: 't' }, m.titulo), h('div', { class: 'd' }, `${fmtData(m.data)} · ${m.resumo.replace(/\s+/g, ' ').slice(0, 120)}`)),
+            h('button', { class: 'btn sm', onclick: () => ver(m.id) }, 'Ver'))));
+        } else {
+          nodes.push(avisoGranola('Entre com a sua conta do Granola para ver notas e transcrições aqui.'));
+        }
         nodes.push(h('hr'), h('h2', {}, 'Reuniões no THE-Memory'));
         nodes.push(...(r.noVault.length ? r.noVault.map((m) => h('div', { class: 'li', style: { cursor: 'pointer' }, onclick: () => ver(m.id) }, icone('reuniao'), h('div', { class: 'grow' }, h('div', { class: 't' }, m.titulo), h('div', { class: 'd' }, m.id)))) : [h('p', { class: 'muted' }, 'Nenhuma reunião no vault.')]));
         set(...nodes);
@@ -60,7 +80,7 @@ export default async function agenda(el, { ir }) {
         const chats = await api('teams.chats');
         set(...(chats.length ? chats.map((c) => h('div', { class: 'li' }, h('span', {}, c.tipo === 'meeting' ? icone('estudio') : icone('chat')), h('div', { class: 'grow' }, h('div', { class: 't' }, c.topico || 'Conversa'), h('div', { class: 'd' }, c.ultima)), h('span', { class: 'small muted' }, fmtData(c.data, { day: '2-digit', month: 'short' })))) : [empty('chat', 'Sem conversas recentes.')]));
       }
-    } catch (e) { set(h('p', { class: 'muted' }, e.message)); }
+    } catch (e) { set(avisoConta(e.message)); }
   }
 
   async function ver(id) {

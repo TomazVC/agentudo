@@ -64,7 +64,7 @@ async function facebookSemana(dias = 7) {
 }
 
 // ---------- LinkedIn ----------
-const LI_HEADERS = (t) => ({ Authorization: `Bearer ${t}`, 'LinkedIn-Version': '202411', 'X-Restli-Protocol-Version': '2.0.0', 'Content-Type': 'application/json' });
+const LI_HEADERS = (t) => ({ Authorization: `Bearer ${t}`, 'LinkedIn-Version': '202511', 'X-Restli-Protocol-Version': '2.0.0', 'Content-Type': 'application/json' });
 
 async function linkedinSemana(dias = 7) {
   const t = store.getSecret('linkedinToken');
