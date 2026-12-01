@@ -184,6 +184,8 @@ const API = {
   'skills.abrirPasta': () => shell.openPath(path.join(store.DATA_DIR, 'skills')),
 
   'claude.status': () => connectors.status(),
+  'claude.reiniciarDesktop': () => connectors.reiniciarClaudeDesktop(),
+  'microsoft.conta': () => microsoft.conta(),
   'claude.conectar': () => connectors.conectarClaudeDesktop(),
   'claude.desconectar': () => connectors.desconectarClaudeDesktop(),
   'claude.adicionarMcp': (id) => connectors.adicionarMcpCatalogo(skills.catalogo().find((i) => i.id === id)),

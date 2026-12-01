@@ -34,7 +34,7 @@ export default async function skills(el, { ir }) {
       corpo.append(h('div', { class: 'grid g2' }, cat.map((s) => {
         const bar = h('div', { class: 'small muted' });
         const acao = s.tipo === 'mcp'
-          ? h('button', { class: 'btn sm', onclick: async () => { const r = await tentar(() => api('claude.adicionarMcp', s.id)); if (r) toast('Adicionado ao Claude Desktop — reinicie o Claude.'); } }, 'Ligar no Claude Desktop')
+          ? h('button', { class: 'btn sm', onclick: async () => { const r = await tentar(() => api('claude.adicionarMcp', s.id)); if (r) reiniciarClaude('Adicionado ao Claude Desktop.'); } }, 'Ligar no Claude Desktop')
           : s.instalado
             ? h('button', { class: 'btn sm danger', onclick: async () => { if (await confirmar(`Remover o pacote ${s.nome}?`)) { await api('skills.desinstalar', s.id); render(); } } }, 'Remover')
             : h('button', { class: 'btn sm pri', onclick: async (e) => {
@@ -49,9 +49,18 @@ export default async function skills(el, { ir }) {
           h('p', { class: 'small muted', style: { margin: '6px 0 8px' } }, s.descricao || ''),
           h('div', { class: 'small mono muted' }, s.repo || (s.mcp ? `${s.mcp.command} ${(s.mcp.args || []).join(' ')}` : '')),
           s.nota ? h('div', { class: 'small muted', style: { marginTop: '4px' } }, s.nota) : null,
-          h('div', { class: 'row', style: { marginTop: '10px' } }, s.repo || s.tipo === 'mcp' ? acao : null, s.repo && s.mcp ? h('button', { class: 'btn sm', onclick: async () => { const r = await tentar(() => api('claude.adicionarMcp', s.id)); if (r) toast('MCP adicionado ao Claude Desktop — reinicie o Claude.'); } }, 'MCP') : null, s.repo ? h('button', { class: 'btn sm ghost', onclick: () => api('sistema.link', `https://github.com/${s.repo}`) }, 'GitHub ↗') : null, bar));
+          h('div', { class: 'row', style: { marginTop: '10px' } }, s.repo || s.tipo === 'mcp' ? acao : null, s.repo && s.mcp ? h('button', { class: 'btn sm', onclick: async () => { const r = await tentar(() => api('claude.adicionarMcp', s.id)); if (r) reiniciarClaude('Conector adicionado ao Claude Desktop.'); } }, 'MCP') : null, s.repo ? h('button', { class: 'btn sm ghost', onclick: () => api('sistema.link', `https://github.com/${s.repo}`) }, 'GitHub ↗') : null, bar));
       })));
     }
+  }
+
+  // Oferece reiniciar o Claude Desktop logo depois de ligar um conector.
+  function reiniciarClaude(titulo) {
+    modal((f) => [h('h2', {}, titulo),
+      h('p', { class: 'muted' }, 'O Claude Desktop só carrega conectores novos quando é aberto de novo. Posso fechar e abrir o Claude agora: todas as janelas do Claude Desktop serão fechadas, inclusive conversas em andamento.'),
+      h('div', { class: 'row', style: { justifyContent: 'flex-end', marginTop: '12px' } },
+        h('button', { class: 'btn', onclick: f }, 'Depois'),
+        h('button', { class: 'btn pri', onclick: async () => { f(); const r = await tentar(() => api('claude.reiniciarDesktop')); if (r) toast(r.mensagem); } }, 'Reiniciar o Claude agora'))]);
   }
 
   async function ver(nome) {

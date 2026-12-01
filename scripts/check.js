@@ -129,6 +129,12 @@ function arquivos(dir) { return fs.readdirSync(dir, { withFileTypes: true }).fla
     if (!pedido.includes('SISTEMA') || !pedido.includes('Agentudo: olá') || !pedido.trim().endsWith('tudo bem?')) throw new Error(pedido);
   });
 
+  await t('Microsoft: erros de licença em português', () => {
+    const ms = require('../src/main/integrations/microsoft');
+    if (!/Exchange Online/.test(ms.traduzirErro('The mailbox is either inactive, soft-deleted, or is hosted on-premise.'))) throw new Error('e-mail');
+    if (!/licença do Microsoft Teams/.test(ms.traduzirErro('Failed to get license information for the user. Ensure user has a valid Office365 license assigned to them.'))) throw new Error('teams');
+  });
+
   await t('sem emojis na interface e nas skills', () => {
     const emo = /[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{FE0F}]/u;
     const listar = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((x) => (x.isDirectory() ? listar(path.join(d, x.name)) : [path.join(d, x.name)]));

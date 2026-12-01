@@ -1,4 +1,4 @@
-import { h, api, pageHead, tentar, toast, input, field, modal } from '../lib.js';
+import { h, api, pageHead, tentar, toast, input, field, modal, confirmar } from '../lib.js';
 
 export default async function conexoes(el, { ir }) {
   const render = async () => {
@@ -23,6 +23,26 @@ export default async function conexoes(el, { ir }) {
 
     const salvarSegredo = (k, v) => (v ? api('segredo.set', k, v) : null);
 
+    // Mostra com qual conta a Microsoft está conectada e se ela tem e-mail e Teams.
+    const contaMicrosoft = (ct) => {
+      const caixa = h('div', { class: 'small', style: { width: '100%', marginTop: '6px' } });
+      const desenhar = (c) => {
+        caixa.innerHTML = '';
+        if (!c) { caixa.append(h('span', { class: 'muted' }, 'Conta: verificando…')); return; }
+        const avisos = [];
+        if (c.convidado) avisos.push('é uma conta de convidado nesta empresa');
+        if (!c.licencas.length) avisos.push('não tem nenhuma licença do Microsoft 365');
+        else { if (!c.temEmail) avisos.push('não parece ter licença de e-mail'); if (!c.temTeams) avisos.push('não parece ter licença do Teams'); }
+        caixa.append(
+          h('div', {}, h('span', { class: 'muted' }, 'Conta: '), h('b', {}, `${c.nome} (${c.email})`)),
+          h('div', { class: 'muted' }, c.licencas.length ? `Licenças: ${c.licencas.join(', ')}` : 'Licenças: nenhuma'),
+          avisos.length ? h('div', { style: { marginTop: '4px', color: 'var(--err)' } }, `Atenção: esta conta ${avisos.join(' e ')}. Clique em “Trocar de conta” e escolha a conta do seu e-mail de trabalho, ou peça a licença para a TI.`) : null);
+      };
+      desenhar(ct);
+      api('microsoft.conta').then(desenhar).catch((e) => { caixa.innerHTML = ''; caixa.append(h('span', { class: 'muted' }, e.message)); });
+      return caixa;
+    };
+
     el.append(
       pageHead('Conexões', 'Conecte suas contas. Tudo fica salvo e criptografado só neste computador — sem login no Agentudo.'),
       h('h2', {}, 'Inteligência'),
@@ -35,8 +55,9 @@ export default async function conexoes(el, { ir }) {
           [st.claude.agentudoConectado
             ? h('button', { class: 'btn sm', onclick: async () => { await tentar(() => api('claude.desconectar'), 'Desconectado do Claude Desktop'); render(); } }, 'Desconectar')
             : h('button', { class: 'btn sm pri', onclick: async () => { const r = await tentar(() => api('claude.conectar')); if (r) { toast(r.mensagem); render(); } } }, 'Conectar ao Claude Desktop'),
-          h('button', { class: 'btn sm', onclick: () => { navigator.clipboard.writeText(st.claude.comandoClaudeCode); toast('Comando para o Claude Code copiado'); } }, 'Copiar comando do Claude Code')],
-          ['Clique em “Conectar ao Claude Desktop” (fazemos backup da configuração atual).', 'Feche e abra o Claude Desktop.', 'No Claude, peça: “busque no Agentudo o que decidi sobre…”.', 'Para o Claude Code, cole o comando copiado no terminal.']),
+          h('button', { class: 'btn sm', onclick: () => { navigator.clipboard.writeText(st.claude.comandoClaudeCode); toast('Comando para o Claude Code copiado'); } }, 'Copiar comando do Claude Code'),
+          h('button', { class: 'btn sm', onclick: async () => { if (!(await confirmar('Fechar e abrir o Claude Desktop agora? Todas as janelas do Claude Desktop serão fechadas, inclusive conversas em andamento.'))) return; const r = await tentar(() => api('claude.reiniciarDesktop')); if (r) toast(r.mensagem); } }, 'Reiniciar o Claude Desktop')],
+          ['Clique em “Conectar ao Claude Desktop” (fazemos backup da configuração atual).', 'Clique em “Reiniciar o Claude Desktop” (ou feche pelo ícone da bandeja › Sair e abra de novo).', 'No Claude, peça: “busque no Agentudo o que decidi sobre…”.', 'Para o Claude Code, cole o comando copiado no terminal.']),
       ),
       h('h2', {}, 'Agenda, e-mail e reuniões'),
       h('div', { class: 'grid g2', style: { marginBottom: '22px' } },
@@ -46,7 +67,9 @@ export default async function conexoes(el, { ir }) {
           ['Acesse console.cloud.google.com e crie um projeto.', 'Ative as APIs: Google Calendar, Gmail, Drive e YouTube Data v3.', 'Em “Tela de consentimento OAuth”, escolha Externo e adicione seu e-mail como usuário de teste.', 'Em Credenciais › Criar › ID do cliente OAuth › tipo “App para computador”.', 'Cole Client ID e Client secret em “1. Credenciais” e clique em “2. Entrar com Google”.']),
         bloco('', 'Microsoft 365', 'Outlook (e-mail e agenda) e Microsoft Teams (conversas e reuniões).', st.microsoft, [
           h('button', { class: 'btn sm', onclick: () => form('Microsoft 365', [{ k: 'clientId', label: 'Application (client) ID', valor: cfg.microsoft.clientId }, { k: 'tenant', label: 'Tenant', valor: cfg.microsoft.tenant, hint: '“common” ou o ID do diretório da empresa' }], (v) => api('config.set', { microsoft: { clientId: v.clientId, tenant: v.tenant || 'common' } })) }, '1. Credenciais'),
-          st.microsoft ? h('button', { class: 'btn sm', onclick: async () => { await api('microsoft.desconectar'); render(); } }, 'Desconectar') : h('button', { class: 'btn sm pri', onclick: async () => { toast('Abrindo o navegador para autorizar…'); const r = await tentar(() => api('microsoft.conectar')); if (r) { toast('Microsoft 365 conectado!'); render(); } } }, '2. Entrar com Microsoft')],
+          st.microsoft ? h('button', { class: 'btn sm', onclick: async () => { await api('microsoft.desconectar'); render(); } }, 'Desconectar') : null,
+          h('button', { class: `btn sm ${st.microsoft ? '' : 'pri'}`, onclick: async () => { toast('Abrindo o navegador: escolha a conta que você usa no Outlook e no Teams.'); const r = await tentar(() => api('microsoft.conectar')); if (r) { toast(r.conta ? `Conectado como ${r.conta.email}` : 'Microsoft 365 conectado!'); render(); } } }, st.microsoft ? 'Trocar de conta' : '2. Entrar com Microsoft'),
+          st.microsoft ? contaMicrosoft(cfg.microsoft.conta) : null],
           ['Acesse entra.microsoft.com › Registros de aplicativo › Novo registro.', 'Em Autenticação, adicione a plataforma “Aplicativos móveis e da área de trabalho” com o URI http://localhost e ative “Permitir fluxos de cliente público”.', 'Em Permissões de API (Microsoft Graph, delegadas): Calendars.ReadWrite, Mail.Read, Mail.Send, Chat.Read, OnlineMeetings.Read, Team.ReadBasic.All, User.Read, offline_access.', 'Copie o Application (client) ID e o tenant; em contas corporativas, o admin pode precisar consentir.']),
         bloco('', 'Granola', 'Lê as notas de reunião do app Granola instalado neste computador (somente leitura) e as reuniões já organizadas no THE-Memory.', st.granola, [
           h('button', { class: 'btn sm', onclick: () => form('Granola', [{ k: 'caminho', label: 'Arquivo de cache (opcional)', valor: cfg.granola.caminho, hint: 'deixe vazio para detectar automaticamente' }], (v) => api('config.set', { granola: { caminho: v.caminho } })) }, 'Ajustar'),

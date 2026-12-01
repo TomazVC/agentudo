@@ -15,9 +15,44 @@ async function connect() {
   const c = cfg();
   const tok = await oauth.authorize({ ...c, scopes: SCOPES, host: 'localhost', extraAuth: { prompt: 'select_account' } });
   store.setSecret('msTokens', tok);
-  return { ok: true };
+  const info = await conta().catch(() => null);
+  return { ok: true, conta: info };
 }
-function disconnect() { store.setSecret('msTokens', null); return { ok: true }; }
+function disconnect() { store.setSecret('msTokens', null); store.setSettings({ microsoft: { conta: null } }); return { ok: true }; }
+
+// Quem entrou e quais licenças tem: os erros de e-mail/Teams quase sempre são conta sem licença.
+async function conta() {
+  const me = await graph('/me?$select=displayName,mail,userPrincipalName');
+  let licencas = [];
+  try { licencas = ((await graph('/me/licenseDetails')).value || []).map((l) => l.skuPartNumber); } catch {}
+  const planos = licencas.join(' ');
+  const info = {
+    nome: me.displayName || '', email: me.mail || me.userPrincipalName || '',
+    licencas,
+    convidado: /#EXT#/i.test(me.userPrincipalName || ''),
+    // heurística: SKUs do Microsoft 365/Office 365/Exchange/Teams
+    temEmail: /E[1-5]|BUSINESS|EXCHANGE|O365|M365|SPE_|STANDARDPACK|ENTERPRISEPACK|DESKLESS|F[13]/i.test(planos),
+    temTeams: /E[1-5]|BUSINESS|TEAMS|O365|M365|SPE_|STANDARDPACK|ENTERPRISEPACK|DESKLESS|F[13]/i.test(planos),
+    verificadoEm: new Date().toISOString(),
+  };
+  store.setSettings({ microsoft: { conta: info } });
+  return info;
+}
+
+function traduzirErro(msg) {
+  const quem = store.getSettings().microsoft?.conta?.email;
+  const conta = quem ? `A conta conectada (${quem})` : 'A conta conectada';
+  if (/mailbox is either inactive, soft-deleted, or is hosted on-premise|MailboxNotEnabledForRESTAPI|MailboxNotSupportedForRESTAPI/i.test(msg)) {
+    return `${conta} não tem caixa de e-mail no Exchange Online (falta licença com e-mail, ou a caixa fica num servidor local da empresa). Em Conexões › Microsoft 365, clique em "Trocar de conta" e entre com a sua conta de e-mail do dia a dia; se já for ela, peça para a TI verificar a licença.`;
+  }
+  if (/Failed to get license information|valid Office365 license/i.test(msg)) {
+    return `${conta} não tem licença do Microsoft Teams. Em Conexões › Microsoft 365, clique em "Trocar de conta" e entre com a conta que você usa no Teams; se já for ela, peça para a TI atribuir a licença.`;
+  }
+  if (/AADSTS65001|consent/i.test(msg)) return 'Falta o consentimento do administrador para este app no Entra ID. Peça para a TI clicar em "Conceder consentimento do administrador" em Permissões de APIs.';
+  if (/Access is denied|Authorization_RequestDenied|Forbidden|insufficient privileges/i.test(msg)) return `${conta} não deu permissão para esta função. Em Conexões › Microsoft 365, clique em "Trocar de conta" para autorizar de novo.`;
+  return msg;
+}
+
 function connected() { return store.hasSecret('msTokens'); }
 
 async function token() {
@@ -35,7 +70,7 @@ async function graph(p, opts = {}) {
   const r = await fetch(`https://graph.microsoft.com/v1.0${p}`, { ...opts, headers: { Authorization: `Bearer ${await token()}`, 'Content-Type': 'application/json', Prefer: 'outlook.timezone="America/Sao_Paulo"', ...(opts.headers || {}) } });
   if (r.status === 202 || r.status === 204) return {};
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(`Microsoft: ${j.error?.message || r.status}`);
+  if (!r.ok) throw new Error(`Microsoft: ${traduzirErro(String(j.error?.message || j.error?.code || r.status))}`);
   return j;
 }
 
@@ -70,4 +105,4 @@ async function listChats({ max = 15 } = {}) {
   return (j.value || []).map((c) => ({ id: c.id, tipo: c.chatType, topico: c.topic || '', ultima: c.lastMessagePreview?.body?.content?.replace(/<[^>]+>/g, '').slice(0, 300) || '', data: c.lastMessagePreview?.createdDateTime }));
 }
 
-module.exports = { connect, disconnect, connected, listEvents, createEvent, listEmails, sendEmail, listChats };
+module.exports = { connect, disconnect, connected, conta, traduzirErro, listEvents, createEvent, listEmails, sendEmail, listChats };
