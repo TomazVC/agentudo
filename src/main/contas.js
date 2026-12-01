@@ -217,4 +217,35 @@ function montarPedido(system, historico) {
   ].join('\n');
 }
 
-module.exports = { CLIS, status, abrirLogin, perguntar, montarPedido, comando };
+function pastaProjetos() {
+  const d = store.getSettings().pastas?.projetos || path.join(os.homedir(), 'Documents', 'Agentudo', 'Projetos');
+  fs.mkdirSync(d, { recursive: true });
+  return d;
+}
+
+// Skills que dependem de scripts próprios (ex.: video-edit) rodam melhor no Claude Code.
+// Copia a skill para ~/.claude/skills e abre o Claude Code num terminal, na pasta de trabalho escolhida.
+// Tudo acontece à vista: o Claude Code pede sua permissão antes de rodar comandos.
+function rodarSkillNoClaudeCode(nome, pasta) {
+  const cmd = comando('claude-conta');
+  if (!cmd) throw new Error('O Claude Code não está instalado. Veja Configurações > Inteligência > Conta do Claude.');
+  const s = require('./skills').listar().find((k) => k.nome === nome);
+  if (!s?.arquivo) throw new Error(`Skill ${nome} não encontrada.`);
+  const origem = path.dirname(s.arquivo);
+  const destino = path.join(os.homedir(), '.claude', 'skills', nome);
+  if (!fs.existsSync(destino)) fs.cpSync(origem, destino, { recursive: true });
+  const cwd = pasta || pastaProjetos();
+  fs.mkdirSync(cwd, { recursive: true });
+  const partes = [cmd.cmd, ...cmd.pre].map((a) => (/\s/.test(a) ? `"${a}"` : a)).join(' ');
+  if (process.platform === 'win32') {
+    spawn('cmd.exe', ['/c', 'start', `"Agentudo - ${nome}"`, '/D', cwd, 'cmd.exe', '/k', `${partes} "/${nome}"`], { detached: true, stdio: 'ignore', windowsHide: false, cwd }).unref();
+  } else if (process.platform === 'darwin') {
+    const linha = `cd '${cwd.replace(/'/g, '')}' && ${partes} '/${nome}'`;
+    spawn('osascript', ['-e', `tell application "Terminal" to do script "${linha.replace(/"/g, '\\"')}"`, '-e', 'tell application "Terminal" to activate'], { detached: true, stdio: 'ignore' }).unref();
+  } else {
+    spawn('x-terminal-emulator', ['-e', `bash -lc "cd '${cwd}' && ${partes} '/${nome}'; exec bash"`], { detached: true, stdio: 'ignore' }).unref();
+  }
+  return { pasta: cwd, copiada: destino, mensagem: `Abri o Claude Code com /${nome} em ${cwd}. Coloque seus arquivos nessa pasta e siga as instruções no terminal.` };
+}
+
+module.exports = { CLIS, status, abrirLogin, perguntar, montarPedido, comando, rodarSkillNoClaudeCode, pastaProjetos };

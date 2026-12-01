@@ -145,6 +145,18 @@ function arquivos(dir) { return fs.readdirSync(dir, { withFileTypes: true }).fla
   for (const p of ['reels-vertical', 'corte-podcast', 'teaser', 'whatsapp-leve', 'gif-loop', 'youtube-horizontal', 'tutorial-acelerado', 'remover-silencios']) {
     await t(`vídeo: ${p}`, async () => { const r = await media.aplicarPresetVideo({ arquivo: vid, preset: p, opcoes: { inicio: '1', fim: '4', duracao: '3' } }); if (!fs.statSync(r.saida).size) throw new Error('vazio'); });
   }
+  await t('pastas de exportação: vídeo e imagem', async () => {
+    const pv = path.join(tmp, 'export-video'); const pi = path.join(tmp, 'export-imagem');
+    fs.mkdirSync(pv); fs.mkdirSync(pi);
+    store.setSettings({ pastas: { video: pv, imagem: pi } });
+    const r = await media.aplicarPresetVideo({ arquivo: vid, preset: 'teaser', opcoes: { duracao: '2' } });
+    if (path.dirname(r.saida) !== pv) throw new Error(`vídeo saiu em ${r.saida}`);
+    const img2 = path.join(tmp, 'x.png');
+    await require('sharp')({ create: { width: 800, height: 800, channels: 3, background: '#888' } }).png().toFile(img2);
+    const ri = await media.aplicarPresetImagem({ arquivo: img2, preset: 'story' });
+    if (path.dirname(ri.saida) !== pi) throw new Error(`imagem saiu em ${ri.saida}`);
+    store.setSettings({ pastas: { video: '', imagem: '' } });
+  });
   const aud = path.join(tmp, 'voz.mp3');
   await t('vídeo: narracao-com-trilha', async () => {
     await media.run(media.FFMPEG, ['-y', '-f', 'lavfi', '-i', 'sine=frequency=220', '-t', '4', aud]);

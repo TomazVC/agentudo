@@ -56,7 +56,14 @@ export default async function skills(el, { ir }) {
 
   async function ver(nome) {
     const s = await tentar(() => api('skills.ler', nome));
-    if (s) modal((f) => [h('div', { class: 'row between' }, h('h2', {}, s.nome), h('button', { class: 'btn sm', onclick: f }, 'Fechar')), h('p', { class: 'muted' }, s.descricao), h('hr'), md(s.instrucoes)], { largo: true });
+    if (s) modal((f) => [h('div', { class: 'row between' }, h('h2', {}, s.nome), h('button', { class: 'btn sm', onclick: f }, 'Fechar')), h('p', { class: 'muted' }, s.descricao),
+      h('div', { class: 'card flat', style: { margin: '10px 0' } },
+        h('div', { style: { fontWeight: 700 } }, 'Rodar no Claude Code'),
+        h('p', { class: 'small muted', style: { margin: '4px 0 10px' } }, 'Para skills que usam scripts próprios (como a video-edit). O Agentudo abre o Claude Code num terminal, já com a skill, na pasta de trabalho que você escolher. Coloque lá os arquivos de entrada; os resultados saem nessa mesma pasta. O Claude Code pede sua permissão antes de rodar cada comando.'),
+        h('div', { class: 'row' },
+          h('button', { class: 'btn pri sm', onclick: async () => { const r = await tentar(() => api('skills.rodarNoClaudeCode', s.nome)); if (r) toast(r.mensagem); } }, 'Abrir na pasta de projetos'),
+          h('button', { class: 'btn sm', onclick: async () => { const pasta = await api('sistema.escolherPasta'); if (!pasta) return; const r = await tentar(() => api('skills.rodarNoClaudeCode', s.nome, pasta)); if (r) toast(r.mensagem); } }, 'Escolher outra pasta'))),
+      h('hr'), md(s.instrucoes)], { largo: true });
   }
 
   desenharTabs(); render();

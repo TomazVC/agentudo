@@ -15,7 +15,7 @@ const ESTILOS = {
 };
 
 function pastaVoz() {
-  const d = path.join(os.homedir(), 'Documents', 'Agentudo', 'Voz');
+  const d = require('./store').getSettings().pastas?.voz || path.join(os.homedir(), 'Documents', 'Agentudo', 'Voz');
   fs.mkdirSync(d, { recursive: true });
   return d;
 }

@@ -47,6 +47,8 @@ const DEFAULT_SETTINGS = {
   granola: { caminho: '' },
   voz: { provedor: 'elevenlabs', vozPadrao: '' },
   skillsExtras: [],
+  // Onde salvar o que o Agentudo gera. Vazio = padrão (vídeo/imagem: pasta Agentudo-editados ao lado do original).
+  pastas: { video: '', imagem: '', voz: '', projetos: '' },
   iniciarComSistema: false,
 };
 

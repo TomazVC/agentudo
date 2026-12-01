@@ -39,9 +39,10 @@ function limparNotas(n) {
   return txt.replace(/<[^>]+>/g, '').trim().slice(0, 1500);
 }
 
-async function procurar() {
+async function procurar(forcar = false) {
   if (!autoUpdater) return estado;
-  if (['baixando', 'pronta'].includes(estado.estado)) return estado;
+  if (!forcar && ['baixando', 'pronta'].includes(estado.estado)) return estado;
+  if (forcar && estado.estado === 'baixando') return estado; // já está baixando: não começa outro download
   try { await autoUpdater.checkForUpdates(); } catch (e) { definir({ estado: 'erro', erro: String(e?.message || e).slice(0, 200) }); }
   return estado;
 }

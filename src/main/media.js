@@ -34,9 +34,12 @@ async function probe(arquivo) {
 }
 
 function saida(arquivo, sufixo, ext) {
-  const dir = path.join(path.dirname(arquivo), 'Agentudo-editados');
+  const final = ext || path.extname(arquivo).slice(1) || 'mp4';
+  const pastas = require('./store').getSettings().pastas || {};
+  const escolhida = /^(jpe?g|png|webp)$/i.test(final) ? pastas.imagem : pastas.video;
+  const dir = escolhida || path.join(path.dirname(arquivo), 'Agentudo-editados');
   fs.mkdirSync(dir, { recursive: true });
-  return path.join(dir, `${path.basename(arquivo, path.extname(arquivo))}-${sufixo}.${ext || path.extname(arquivo).slice(1) || 'mp4'}`);
+  return path.join(dir, `${path.basename(arquivo, path.extname(arquivo))}-${sufixo}.${final}`);
 }
 
 const H264 = ['-c:v', 'libx264', '-preset', 'medium', '-crf', '20', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart'];

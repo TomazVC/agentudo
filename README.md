@@ -15,7 +15,7 @@ Na primeira vez, o Agentudo pede três coisas: seu nome, como ele vai pensar (su
 
 ### Atualizações
 
-Você instala uma vez só. O Agentudo procura versões novas sozinho (ao abrir e a cada 4 horas), baixa em segundo plano e mostra o aviso **Reiniciar e atualizar**. A versão nova é instalada por cima da antiga, sem desinstalar nada, e seus dados, chaves e conexões continuam. Se você não reiniciar na hora, ela é instalada quando você fechar o app. Também dá para conferir em **Configurações › Sobre › Procurar agora**.
+Você instala uma vez só. O Agentudo procura versões novas sozinho (ao abrir e a cada 4 horas), baixa em segundo plano e mostra o aviso **Reiniciar e atualizar**. A versão nova é instalada por cima da antiga, sem desinstalar nada, e seus dados, chaves e conexões continuam. Se você não reiniciar na hora, ela é instalada quando você fechar o app. Para forçar a procura, use o botão **Procurar atualização** no rodapé da barra lateral (ou em **Configurações › Sobre**).
 
 No macOS, como o app ainda não tem assinatura da Apple, o aviso abre a página de download da versão nova. No Windows, se preferir baixar o instalador novo manualmente, basta abri-lo: ele atualiza a instalação existente.
 
@@ -34,6 +34,14 @@ No macOS, como o app ainda não tem assinatura da Apple, o aviso abre a página 
 | **Publicar** | Instagram (imagem, Reels, carrossel), Facebook, LinkedIn e YouTube. Sempre pede confirmação |
 | **Skills** | 16 skills próprias em pt-BR (postagem, edição, roteiro, copywriter, referências, voiceover, humanizer, SEO, calendário, marketing semanal, Google, Granola/Teams, segundo cérebro…). Mais um catálogo de 30+ pacotes do GitHub para instalar com um clique (google/skills, superpowers, marketingskills, office, frontend-design, claude-seo, open-seo, humanizer, hyperframes, remotion, rea-video, video-edit, motion-prompt, scroll-craft, ui-ux-pro-max, last30days, caveman, context7, playwright, posthog, financial-services, claude-for-legal…). Também lê as skills do Claude Code (`~/.claude/skills`) |
 | **Claude Desktop / Claude Code** | Com um clique, o Agentudo vira um servidor MCP: o Claude passa a consultar a memória, o calendário, as referências e as skills dele |
+
+## Pastas de exportação
+
+Em **Configurações › Pastas** você escolhe onde salvar vídeos editados e legendas, imagens editadas, narrações e os projetos do Claude Code. Sem escolha, vídeos e imagens vão para `Agentudo-editados`, ao lado do arquivo original.
+
+## Skills que rodam no Claude Code
+
+Algumas skills do catálogo dependem de scripts próprios, como a **video-edit**. O Agentudo não executa esses scripts sozinho. Na tela da skill, **Rodar no Claude Code** copia a skill para `~/.claude/skills` e abre o Claude Code num terminal, já com o comando da skill, na pasta de projetos (ou na pasta que você escolher). Coloque ali os arquivos de entrada; os resultados saem na mesma pasta, e o Claude Code pede sua permissão antes de cada comando.
 
 ## Conexões
 

@@ -98,6 +98,8 @@ const API = {
   'ia.testar': () => llm.testar(),
   'ia.contas': () => require('./contas').status(),
   'ia.entrarConta': (modo) => require('./contas').abrirLogin(modo),
+  'skills.rodarNoClaudeCode': (nome, pasta) => require('./contas').rodarSkillNoClaudeCode(nome, pasta),
+  'pastas.padraoProjetos': () => require('./contas').pastaProjetos(),
 
   'memoria.stats': () => memory.stats(),
   'memoria.reindex': () => { memory.buildIndex(true); return memory.stats(); },
@@ -196,7 +198,7 @@ const API = {
   'sistema.link': (u) => { if (/^https?:\/\//.test(u)) shell.openExternal(u); },
   'sistema.notificacaoTeste': () => notificar('Agentudo', 'As notificações estão funcionando!'),
   'atualizacao.estado': () => updater.estadoAtual(),
-  'atualizacao.procurar': () => updater.procurar(),
+  'atualizacao.procurar': () => updater.procurar(true),
   'atualizacao.instalar': () => {
     const r = updater.instalar(() => { sair = true; });
     if (r.abrir) shell.openExternal(r.abrir);
@@ -224,11 +226,11 @@ async function testeFumaca() {
     console.log(`TELA ${rota}: ${txt}`);
     if (dir) fs.writeFileSync(path.join(dir, `${rota}.png`), (await win.webContents.capturePage()).toPNG());
   }
-  for (const aba of ['Inteligência', 'Sobre']) {
+  for (const aba of ['Inteligência', 'Pastas', 'Sobre']) {
     await win.webContents.executeJavaScript(`[...document.querySelectorAll('.tab')].find((b) => b.textContent === ${JSON.stringify(aba)})?.click()`);
     await espera(2500);
     console.log(`ABA ${aba}: ${await win.webContents.executeJavaScript("document.querySelector('#main').innerText.slice(0, 120).replace(/\\n/g, ' | ')")}`);
-    if (dir) fs.writeFileSync(path.join(dir, `config-${aba === 'Sobre' ? 'sobre' : 'ia'}.png`), (await win.webContents.capturePage()).toPNG());
+    if (dir) fs.writeFileSync(path.join(dir, `config-${aba.slice(0, 5).toLowerCase()}.png`), (await win.webContents.capturePage()).toPNG());
   }
   console.log(erros.length ? `ERROS_CONSOLE: ${erros.join(' || ')}` : 'SEM_ERROS_CONSOLE');
   console.log('AGENTUDO_OK');

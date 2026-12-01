@@ -7,7 +7,7 @@ export default async function config(el, { params }) {
   const tabs = h('div', { class: 'tabs' });
   const corpo = h('div', { class: 'card' });
   el.append(pageHead('Configurações', 'Tudo simples: cada opção explica o que faz.'), h('div', { style: { marginBottom: '14px' } }, tabs), corpo);
-  const ABAS = [['geral', 'Geral'], ['ia', 'Inteligência'], ['memoria', 'Memória'], ['notificacoes', 'Notificações'], ['permissoes', 'Permissões'], ['voz', 'Voz'], ['sobre', 'Sobre']];
+  const ABAS = [['geral', 'Geral'], ['ia', 'Inteligência'], ['pastas', 'Pastas'], ['memoria', 'Memória'], ['notificacoes', 'Notificações'], ['permissoes', 'Permissões'], ['voz', 'Voz'], ['sobre', 'Sobre']];
   const desenharTabs = () => { tabs.innerHTML = ''; for (const [k, l] of ABAS) tabs.append(h('button', { class: `tab ${aba === k ? 'on' : ''}`, onclick: () => { aba = k; desenharTabs(); render(); } }, l)); };
   const set = async (patch) => { await tentar(() => api('config.set', patch)); };
 
@@ -49,6 +49,25 @@ export default async function config(el, { params }) {
           chave('openaiKey', 'Chave do ChatGPT (OpenAI)', c.segredos.openaiKey, 'platform.openai.com › API keys. Também usada para transcrição (Whisper) e vozes prontas, mesmo quando você entra com a conta.'),
           opt('Modelo do ChatGPT', 'Ex.: gpt-5 ou gpt-5-mini.', h('div', { style: { width: '260px' } }, mo))),
         opt('Testar conexão', 'Envia uma mensagem curta para conferir.', h('button', { class: 'btn', onclick: async () => { const r = await tentar(() => api('ia.testar')); if (r) toast(`Funcionando: ${(MODOS.find(([k]) => k === r.provedor) || [0, r.provedor])[1]}`); } }, 'Testar')),
+      );
+    } else if (aba === 'pastas') {
+      const projPadrao = await api('pastas.padraoProjetos');
+      const P = c.pastas || {};
+      const linha = (k, titulo, desc, padrao) => {
+        const atual = P[k] || '';
+        return opt(titulo, desc, h('div', { style: { width: '460px' } },
+          h('div', { class: 'small', style: { marginBottom: '6px', wordBreak: 'break-all', fontWeight: 600 } }, atual || padrao),
+          h('div', { class: 'row' },
+            h('button', { class: 'btn sm', onclick: async () => { const pasta = await api('sistema.escolherPasta'); if (pasta) { await set({ pastas: { [k]: pasta } }); toast('Pasta salva'); render(); } } }, 'Escolher pasta'),
+            atual ? h('button', { class: 'btn sm', onclick: () => api('sistema.abrir', atual) }, 'Abrir') : null,
+            atual ? h('button', { class: 'btn sm ghost', onclick: async () => { await set({ pastas: { [k]: '' } }); render(); } }, 'Voltar ao padrão') : null)));
+      };
+      corpo.append(
+        h('p', { class: 'small muted', style: { marginTop: 0 } }, 'Escolha onde o Agentudo salva o que ele gera. Sem escolha, ele usa o padrão mostrado.'),
+        linha('video', 'Vídeos editados e legendas', 'Resultados do Estúdio (Reels, cortes, GIFs, legendas .srt).', 'Padrão: pasta “Agentudo-editados” ao lado do vídeo original'),
+        linha('imagem', 'Imagens editadas', 'Posts, stories, carrosséis, thumbnails e marcas d’água.', 'Padrão: pasta “Agentudo-editados” ao lado da imagem original'),
+        linha('voz', 'Narrações (voz)', 'Áudios gerados na tela Voz.', 'Padrão: Documentos/Agentudo/Voz'),
+        linha('projetos', 'Projetos do Claude Code', 'Pasta de trabalho quando uma skill roda no Claude Code (ex.: video-edit).', projPadrao),
       );
     } else if (aba === 'memoria') {
       const st = await api('memoria.stats');
