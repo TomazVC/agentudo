@@ -2,7 +2,6 @@
 name: voiceover
 description: Orienta a gravação de amostras para clonagem de voz, escolhe o estilo de locução por tipo de conteúdo, adapta o texto para ser ouvido e gera a narração com pausas e revisão. Use quando o usuário pedir "gera a narração", "faz o voiceover", "clonar minha voz", "locução para o vídeo" ou "transforma esse texto em áudio".
 categoria: voz
-icone: 🎙️
 ---
 
 # Voiceover

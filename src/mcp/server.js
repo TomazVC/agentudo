@@ -23,7 +23,16 @@ const TOOLS = [
 
 function send(msg) { process.stdout.write(JSON.stringify(msg) + '\n'); }
 
-function permitido() { return store.getSettings().permissoes.claudeDesktop; }
+// Modo ponte: quando o próprio Agentudo chama o Claude Code / Codex logados na conta, todas as ferramentas
+// do app são repassadas para ele (com as mesmas confirmações e permissões).
+const PONTE = process.env.AGENTUDO_PONTE;
+async function ponte(caminho, corpo) {
+  const r = await fetch(PONTE + caminho, { method: 'POST', headers: { authorization: `Bearer ${process.env.AGENTUDO_PONTE_TOKEN}`, 'content-type': 'application/json' }, body: JSON.stringify(corpo || {}) });
+  if (!r.ok) throw new Error(`Agentudo recusou a chamada (${r.status}).`);
+  return r.json();
+}
+
+function permitido() { return Boolean(PONTE) || store.getSettings().permissoes.claudeDesktop; }
 
 const rl = readline.createInterface({ input: process.stdin });
 rl.on('line', async (line) => {
@@ -33,6 +42,11 @@ rl.on('line', async (line) => {
   try {
     if (method === 'initialize') return send({ jsonrpc: '2.0', id, result: { protocolVersion: params?.protocolVersion || '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'agentudo', version: '1.0.0' }, instructions: 'Segundo cérebro do usuário (Agentudo). Use buscar_memoria antes de responder sobre projetos e histórico.' } });
     if (method === 'ping') return send({ jsonrpc: '2.0', id, result: {} });
+    if (method === 'tools/list' && PONTE) return send({ jsonrpc: '2.0', id, result: { tools: (await ponte('/ferramentas')).map((t) => ({ name: t.name, description: t.description, inputSchema: t.parameters })) } });
+    if (method === 'tools/call' && PONTE) {
+      const r = await ponte('/executar', { nome: params.name, args: params.arguments || {} });
+      return send({ jsonrpc: '2.0', id, result: { isError: Boolean(r?.erro), content: [{ type: 'text', text: JSON.stringify(r, null, 2).slice(0, 100000) }] } });
+    }
     if (method === 'tools/list') return send({ jsonrpc: '2.0', id, result: { tools: permitido() ? TOOLS.map(({ run, ...t }) => t) : [] } });
     if (method === 'tools/call') {
       if (!permitido()) throw new Error('Conexão com o Claude desativada no Agentudo (Configurações > Permissões).');

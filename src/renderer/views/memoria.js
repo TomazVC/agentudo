@@ -1,4 +1,4 @@
-import { h, api, pageHead, modal, field, input, select, tentar, empty, fmtData, md, toast } from '../lib.js';
+import { h, icone, api, pageHead, modal, field, input, select, tentar, empty, fmtData, md, toast } from '../lib.js';
 
 export default async function memoria(el, { ir }) {
   const st = await api('memoria.stats');
@@ -10,8 +10,8 @@ export default async function memoria(el, { ir }) {
   el.append(
     pageHead('Memória', st.disponivel ? `THE-Memory conectado · ${st.notas} notas · ${st.reunioes} reuniões · ${st.sessoes} sessões` : 'Vault THE-Memory não encontrado — ajuste em Configurações.',
       h('button', { class: 'btn', onclick: async () => { await tentar(() => api('memoria.reindex'), 'Memória reindexada'); ir('memoria'); } }, '↻ Reindexar'),
-      h('button', { class: 'btn', onclick: () => checkpoint() }, '📌 Checkpoint'),
-      h('button', { class: 'btn pri', onclick: () => novaNota() }, '＋ Nova nota')),
+      h('button', { class: 'btn', onclick: () => checkpoint() }, 'Checkpoint'),
+      h('button', { class: 'btn pri', onclick: () => novaNota() }, '+ Nova nota')),
     h('div', { class: 'card', style: { marginBottom: '16px' } }, busca),
     h('div', { class: 'row between', style: { marginBottom: '10px' } }, tabs),
     h('div', { class: 'card' }, res),
@@ -22,14 +22,14 @@ export default async function memoria(el, { ir }) {
 
   function linha(n) {
     return h('div', { class: 'li', style: { cursor: 'pointer' }, onclick: () => abrir(n.caminho) },
-      h('span', {}, n.caminho.startsWith('Reunioes') ? '🎧' : n.caminho.startsWith('Codex/Sessoes') ? '📌' : '📄'),
+      h('span', {}, n.caminho.startsWith('Reunioes') ? icone('reuniao') : n.caminho.startsWith('Codex/Sessoes') ? icone('pino') : icone('nota')),
       h('div', { class: 'grow' }, h('div', { class: 't' }, n.titulo), h('div', { class: 'd' }, n.trecho || n.caminho)),
       h('span', { class: 'small muted' }, fmtData(n.modificado)));
   }
 
   async function carregar() {
     res.innerHTML = '';
-    if (!st.disponivel) { res.append(empty('🧭', 'Aponte o caminho do vault em Configurações > Memória.', h('button', { class: 'btn', onclick: () => ir('config') }, 'Abrir configurações'))); return; }
+    if (!st.disponivel) { res.append(empty('memoria', 'Aponte o caminho do vault em Configurações > Memória.', h('button', { class: 'btn', onclick: () => ir('config') }, 'Abrir configurações'))); return; }
     const q = busca.value.trim();
     let lista;
     if (q) lista = await api('memoria.buscar', q, 30);
@@ -39,7 +39,7 @@ export default async function memoria(el, { ir }) {
       const pasta = { recentes: '', agentudo: (c.pastaNotas || 'Agentudo') + '/', reunioes: 'Reunioes/', sessoes: 'Codex/Sessoes/' }[aba];
       lista = await api('memoria.listar', { pasta, limite: 80 });
     }
-    if (!lista.length) res.append(empty('🔎', q ? 'Nada encontrado para essa busca.' : 'Nenhuma nota aqui ainda.'));
+    if (!lista.length) res.append(empty('referencias', q ? 'Nada encontrado para essa busca.' : 'Nenhuma nota aqui ainda.'));
     else res.append(...lista.map(linha));
   }
 
@@ -51,7 +51,7 @@ export default async function memoria(el, { ir }) {
     modal((fechar) => [
       h('div', { class: 'row between' }, h('div', { class: 'mono muted' }, caminho), h('div', { class: 'row' },
         h('button', { class: 'btn sm', onclick: () => api('memoria.abrirNoObsidian', caminho) }, 'Abrir no Obsidian'),
-        h('button', { class: 'btn sm', onclick: () => { fechar(); ir('chat', { texto: `Leia a nota "${caminho}" (use ler_nota) e me dê um resumo com pontos de ação.` }); } }, '💬 Resumir'),
+        h('button', { class: 'btn sm', onclick: () => { fechar(); ir('chat', { texto: `Leia a nota "${caminho}" (use ler_nota) e me dê um resumo com pontos de ação.` }); } }, 'Resumir'),
         h('button', { class: 'btn sm', onclick: fechar }, 'Fechar'))),
       h('hr'), md((texto || 'Nota vazia.').replace(/^---[\s\S]*?---\n/, '')),
     ], { largo: true });
@@ -62,7 +62,7 @@ export default async function memoria(el, { ir }) {
     const pasta = select(['Notas', 'Ideias', 'Roteiros', 'Referencias', 'Marketing', 'Reunioes', 'Diario'], 'Notas');
     const tags = input('', { placeholder: 'ex.: conteudo, linkedin' });
     const conteudo = h('textarea', { rows: 12, placeholder: 'Escreva em Markdown…' });
-    modal((fechar) => [h('h2', {}, '📝 Nova nota'), h('div', { class: 'stack' }, field('Título', titulo), h('div', { class: 'grid g2' }, field('Pasta', pasta), field('Tags', tags, 'separadas por vírgula')), field('Conteúdo', conteudo)),
+    modal((fechar) => [h('h2', {}, 'Nova nota'), h('div', { class: 'stack' }, field('Título', titulo), h('div', { class: 'grid g2' }, field('Pasta', pasta), field('Tags', tags, 'separadas por vírgula')), field('Conteúdo', conteudo)),
       h('div', { class: 'row', style: { justifyContent: 'flex-end', marginTop: '14px' } }, h('button', { class: 'btn', onclick: fechar }, 'Cancelar'),
         h('button', { class: 'btn pri', onclick: async () => { const r = await tentar(() => api('memoria.salvar', { titulo: titulo.value || 'Nota', conteudo: conteudo.value, pasta: pasta.value, tags: tags.value.split(',').map((s) => s.trim()).filter(Boolean) })); if (r) { toast(`Salvo em ${r.caminho}`); fechar(); carregar(); } } }, 'Salvar'))]);
   }
@@ -71,7 +71,7 @@ export default async function memoria(el, { ir }) {
     const campos = { titulo: input('', { placeholder: 'Ex.: Planejamento de conteúdo de dezembro' }), projeto: input('Agentudo — segundo cérebro') };
     const areas = Object.fromEntries(['aprendido', 'alterado', 'decisoes', 'hipoteses', 'pendencias', 'referencias'].map((k) => [k, h('textarea', { rows: 3, placeholder: 'Um item por linha' })]));
     const rot = { aprendido: 'Aprendido / fatos confirmados', alterado: 'Alterado e verificado', decisoes: 'Decisões', hipoteses: 'Hipóteses', pendencias: 'Pendências', referencias: 'Referências' };
-    modal((fechar) => [h('h2', {}, '📌 Registrar checkpoint na THE-Memory'), h('p', { class: 'muted small' }, 'Segue o PROTOCOLO.md: grava em Codex/Sessoes e atualiza o índice. Nunca inclua senhas ou tokens.'),
+    modal((fechar) => [h('h2', {}, 'Registrar checkpoint na THE-Memory'), h('p', { class: 'muted small' }, 'Segue o PROTOCOLO.md: grava em Codex/Sessoes e atualiza o índice. Nunca inclua senhas ou tokens.'),
       h('div', { class: 'stack' }, field('Título', campos.titulo), field('Projeto', campos.projeto), ...Object.entries(areas).map(([k, a]) => field(rot[k], a))),
       h('div', { class: 'row', style: { justifyContent: 'flex-end', marginTop: '14px' } }, h('button', { class: 'btn', onclick: fechar }, 'Cancelar'),
         h('button', { class: 'btn pri', onclick: async () => {

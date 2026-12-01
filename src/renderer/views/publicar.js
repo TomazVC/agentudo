@@ -10,12 +10,12 @@ export default async function publicar(el, { ir }) {
 
   el.append(
     pageHead('Publicar', 'Publique direto do Agentudo. Sempre pedimos confirmação antes de postar.',
-      h('button', { class: 'btn', onclick: () => ir('chat', { rascunho: 'Use as skills copywriter e humanizer e escreva a legenda para um post sobre ' }) }, '✨ Escrever legenda com IA')),
+      h('button', { class: 'btn', onclick: () => ir('chat', { rascunho: 'Use as skills copywriter e humanizer e escreva a legenda para um post sobre ' }) }, 'Escrever legenda com IA')),
     !cfg.permissoes.publicarRedes ? h('div', { class: 'card flat', style: { marginBottom: '16px', borderColor: 'var(--warn)' } }, h('strong', {}, 'Publicação desligada. '), h('span', { class: 'muted' }, 'Ative em Configurações > Permissões > “Publicar nas redes”.'), ' ', h('button', { class: 'btn sm', onclick: () => ir('config', { aba: 'permissoes' }) }, 'Abrir permissões')) : null,
     h('div', { style: { marginBottom: '14px' } }, tabs),
     h('div', { class: 'card' }, form));
 
-  const desenharTabs = () => { tabs.innerHTML = ''; for (const [k, l] of [['instagram', '📸 Instagram'], ['facebook', '📘 Facebook'], ['linkedin', '💼 LinkedIn'], ['youtube', '▶️ YouTube']]) tabs.append(h('button', { class: `tab ${rede === k ? 'on' : ''}`, onclick: () => { rede = k; arquivo = null; desenharTabs(); render(); } }, l)); };
+  const desenharTabs = () => { tabs.innerHTML = ''; for (const [k, l] of [['instagram', 'Instagram'], ['facebook', 'Facebook'], ['linkedin', 'LinkedIn'], ['youtube', 'YouTube']]) tabs.append(h('button', { class: `tab ${rede === k ? 'on' : ''}`, onclick: () => { rede = k; arquivo = null; desenharTabs(); render(); } }, l)); };
 
   function escolherArq(filtros, rotulo) {
     const b = h('button', { class: 'btn' }, rotulo);
@@ -48,7 +48,7 @@ export default async function publicar(el, { ir }) {
   async function enviar(dados) {
     const r = await tentar(() => api('publicar', dados));
     if (!r) return;
-    if (r.erro) toast(r.erro, 'err'); else toast(`Publicado no ${dados.rede}! 🎉`);
+    if (r.erro) toast(r.erro, 'err'); else toast(`Publicado no ${dados.rede}!`);
   }
 
   desenharTabs(); render();

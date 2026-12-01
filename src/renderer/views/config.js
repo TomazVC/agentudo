@@ -1,5 +1,6 @@
-import { h, api, pageHead, sw, opt, field, input, select, tentar, toast } from '../lib.js';
+import { h, icone, api, on, pageHead, sw, opt, field, input, select, tentar, toast } from '../lib.js';
 import { aplicarTema } from '../app.js';
+import { cartoesContas } from './ia-contas.js';
 
 export default async function config(el, { params }) {
   let aba = params?.aba || 'geral';
@@ -31,16 +32,23 @@ export default async function config(el, { params }) {
         opt('Pasta de dados', 'Onde ficam configurações, calendário e conversas (sem nuvem).', h('button', { class: 'btn sm', onclick: () => api('sistema.abrir', c.dados) }, 'Abrir pasta')),
       );
     } else if (aba === 'ia') {
-      const prov = select([['claude', 'Claude (Anthropic)'], ['openai', 'ChatGPT (OpenAI)']], c.provider, { style: { width: '220px' }, onchange: (e) => set({ provider: e.target.value }) });
+      const MODOS = [['claude-conta', 'Conta do Claude (sem chave)'], ['chatgpt-conta', 'Conta do ChatGPT (sem chave)'], ['claude', 'Chave de API do Claude'], ['openai', 'Chave de API do ChatGPT']];
+      let atual = c.provider;
+      const prov = select(MODOS, c.provider, { style: { width: '260px' }, onchange: async (e) => { atual = e.target.value; await set({ provider: atual }); render(); } });
       const mc = input(c.modeloClaude); mc.addEventListener('change', () => set({ modeloClaude: mc.value.trim() }));
       const mo = input(c.modeloOpenai); mo.addEventListener('change', () => set({ modeloOpenai: mo.value.trim() }));
       corpo.append(
-        opt('Cérebro preferido', 'Qual IA conversa com você. Se só um estiver conectado, uso ele.', prov),
-        chave('anthropicKey', 'Chave do Claude', c.segredos.anthropicKey, 'console.anthropic.com › API Keys'),
-        opt('Modelo do Claude', 'Ex.: claude-sonnet-5-5 (rápido) ou claude-opus-5-5 (mais capaz).', h('div', { style: { width: '260px' } }, mc)),
-        chave('openaiKey', 'Chave do ChatGPT (OpenAI)', c.segredos.openaiKey, 'platform.openai.com › API keys — também usada para transcrição (Whisper).'),
-        opt('Modelo do ChatGPT', 'Ex.: gpt-5 ou gpt-5-mini.', h('div', { style: { width: '260px' } }, mo)),
-        opt('Testar conexão', 'Envia uma mensagem curta para conferir.', h('button', { class: 'btn', onclick: async () => { const r = await tentar(() => api('ia.testar')); if (r) toast(`Funcionando com ${r.provedor === 'claude' ? 'Claude' : 'ChatGPT'} ✓`); } }, 'Testar')),
+        opt('Como o Agentudo pensa', 'Entre com a sua conta do Claude ou do ChatGPT, ou use uma chave de API.', prov),
+        h('h3', { style: { margin: '18px 0 4px' } }, 'Entrar com a conta'),
+        h('p', { class: 'small muted', style: { marginTop: 0 } }, 'Usa a assinatura que você já paga. Funciona por meio do app oficial de linha de comando de cada empresa, instalado neste computador.'),
+        await cartoesContas({ atual: () => atual, escolher: async (m) => { atual = m; prov.value = m; await set({ provider: m }); } }),
+        h('details', { style: { marginTop: '18px' }, open: c.provider === 'claude' || c.provider === 'openai' },
+          h('summary', { style: { fontWeight: 700, cursor: 'pointer' } }, 'Usar chave de API'),
+          chave('anthropicKey', 'Chave do Claude', c.segredos.anthropicKey, 'console.anthropic.com › API Keys'),
+          opt('Modelo do Claude', 'Ex.: claude-sonnet-5-5 (rápido) ou claude-opus-5-5 (mais capaz).', h('div', { style: { width: '260px' } }, mc)),
+          chave('openaiKey', 'Chave do ChatGPT (OpenAI)', c.segredos.openaiKey, 'platform.openai.com › API keys. Também usada para transcrição (Whisper) e vozes prontas, mesmo quando você entra com a conta.'),
+          opt('Modelo do ChatGPT', 'Ex.: gpt-5 ou gpt-5-mini.', h('div', { style: { width: '260px' } }, mo))),
+        opt('Testar conexão', 'Envia uma mensagem curta para conferir.', h('button', { class: 'btn', onclick: async () => { const r = await tentar(() => api('ia.testar')); if (r) toast(`Funcionando: ${(MODOS.find(([k]) => k === r.provedor) || [0, r.provedor])[1]}`); } }, 'Testar')),
       );
     } else if (aba === 'memoria') {
       const st = await api('memoria.stats');
@@ -84,12 +92,41 @@ export default async function config(el, { params }) {
         h('p', { class: 'small muted' }, 'Sem ElevenLabs, o Agentudo usa vozes prontas da OpenAI (sem clonagem).'));
     } else {
       corpo.append(
-        h('div', { style: { fontSize: '40px' } }, '🧠'), h('h2', {}, `Agentudo ${c.versao}`),
+        h('div', { class: 'big' }, icone('memoria', 36)), h('h2', {}, `Agentudo ${c.versao}`),
         h('p', { class: 'muted' }, 'Seu segundo cérebro no desktop. Código aberto em github.com/TomazVC/agentudo.'),
-        h('div', { class: 'row' }, h('button', { class: 'btn pri', onclick: async () => { const r = await tentar(() => api('sistema.atualizar')); if (r) toast(r.mensagem); } }, 'Procurar atualizações'),
-          h('button', { class: 'btn', onclick: () => api('sistema.link', 'https://github.com/TomazVC/agentudo/releases') }, 'Ver versões no GitHub')),
+        await painelAtualizacao(),
+        h('div', { class: 'row', style: { marginTop: '10px' } }, h('button', { class: 'btn ghost', onclick: () => api('sistema.link', 'https://github.com/TomazVC/agentudo/releases') }, 'Ver versões no GitHub')),
       );
     }
+  }
+  async function painelAtualizacao() {
+    const box = h('div', { class: 'card flat', style: { marginTop: '12px' } });
+    const desenhar = (st) => {
+      box.innerHTML = '';
+      const TXT = {
+        dev: 'Atualizações funcionam só no app instalado.',
+        parado: 'Ainda não procurei atualizações.',
+        procurando: 'Procurando versão nova…',
+        atualizado: 'Você está na versão mais recente.',
+        disponivel: `A versão ${st.nova} está disponível.`,
+        baixando: `Baixando a versão ${st.nova || ''}… ${st.progresso || 0}%`,
+        pronta: `A versão ${st.nova} está pronta para instalar.`,
+        erro: `Não consegui verificar agora: ${st.erro || 'erro desconhecido'}`,
+      };
+      box.append(h('div', {},
+        h('h3', { style: { margin: '0 0 4px' } }, 'Atualizações'),
+        h('p', { class: 'small muted', style: { margin: '0 0 10px' } }, 'O Agentudo procura versões novas sozinho, baixa em segundo plano e instala por cima da atual. Não precisa desinstalar nada; seus dados e conexões continuam.'),
+        h('div', { style: { fontWeight: 700 } }, TXT[st.estado] || st.estado),
+        st.estado === 'baixando' ? h('div', { class: 'progress', style: { marginTop: '8px' } }, h('div', { style: { width: `${st.progresso || 0}%` } })) : null,
+        h('div', { class: 'row', style: { marginTop: '10px' } },
+          st.estado === 'pronta' || st.estado === 'disponivel'
+            ? h('button', { class: 'btn pri', onclick: () => api('atualizacao.instalar') }, st.estado === 'pronta' ? 'Reiniciar e atualizar' : 'Baixar a versão nova')
+            : h('button', { class: 'btn', disabled: ['dev', 'procurando', 'baixando'].includes(st.estado), onclick: async () => desenhar(await api('atualizacao.procurar')) }, 'Procurar agora')),
+      ));
+    };
+    desenhar(await api('atualizacao.estado'));
+    const parar = on('atualizacao', (st) => { if (!box.isConnected) return parar(); desenhar(st); });
+    return box;
   }
   desenharTabs(); render();
   void field;

@@ -17,6 +17,7 @@ const media = require('./media');
 const voice = require('./voice');
 const scheduler = require('./scheduler');
 const connectors = require('./connectors');
+const updater = require('./updater');
 const google = require('./integrations/google');
 const microsoft = require('./integrations/microsoft');
 const social = require('./integrations/social');
@@ -95,6 +96,8 @@ const API = {
   },
   'segredo.set': (k, v) => { const ok = ['anthropicKey', 'openaiKey', 'elevenlabsKey', 'googleClientSecret', 'metaToken', 'linkedinToken', 'metricoolToken']; if (!ok.includes(k)) throw new Error('Chave não permitida.'); store.setSecret(k, v); return store.secretStatus(); },
   'ia.testar': () => llm.testar(),
+  'ia.contas': () => require('./contas').status(),
+  'ia.entrarConta': (modo) => require('./contas').abrirLogin(modo),
 
   'memoria.stats': () => memory.stats(),
   'memoria.reindex': () => { memory.buildIndex(true); return memory.stats(); },
@@ -131,7 +134,7 @@ const API = {
     if (!it) throw new Error('Item não encontrado.');
     const inicio = `${it.data}T${it.hora || '09:00'}:00-03:00`;
     const alvo = onde === 'outlook' ? microsoft : google;
-    return alvo.createEvent({ titulo: `📣 ${it.titulo} (${it.formato} · ${it.canal})`, inicio, descricao: [it.notas, it.legenda].filter(Boolean).join('\n\n') });
+    return alvo.createEvent({ titulo: `${it.titulo} (${it.formato} · ${it.canal})`, inicio, descricao: [it.notas, it.legenda].filter(Boolean).join('\n\n') });
   },
 
   'agenda.eventos': (o) => tools.eventosAgenda(o || {}),
@@ -191,12 +194,13 @@ const API = {
   'sistema.abrir': (p) => shell.openPath(p),
   'sistema.mostrar': (p) => shell.showItemInFolder(p),
   'sistema.link': (u) => { if (/^https?:\/\//.test(u)) shell.openExternal(u); },
-  'sistema.notificacaoTeste': () => notificar('🧠 Agentudo', 'As notificações estão funcionando!'),
-  'sistema.atualizar': async () => {
-    if (!app.isPackaged) return { mensagem: 'Atualizações só funcionam no app instalado.' };
-    const { autoUpdater } = require('electron-updater');
-    const r = await autoUpdater.checkForUpdatesAndNotify();
-    return { mensagem: r?.updateInfo?.version && r.updateInfo.version !== app.getVersion() ? `Baixando versão ${r.updateInfo.version}…` : 'Você já está na versão mais recente.' };
+  'sistema.notificacaoTeste': () => notificar('Agentudo', 'As notificações estão funcionando!'),
+  'atualizacao.estado': () => updater.estadoAtual(),
+  'atualizacao.procurar': () => updater.procurar(),
+  'atualizacao.instalar': () => {
+    const r = updater.instalar(() => { sair = true; });
+    if (r.abrir) shell.openExternal(r.abrir);
+    return r;
   },
 };
 
@@ -220,6 +224,12 @@ async function testeFumaca() {
     console.log(`TELA ${rota}: ${txt}`);
     if (dir) fs.writeFileSync(path.join(dir, `${rota}.png`), (await win.webContents.capturePage()).toPNG());
   }
+  for (const aba of ['Inteligência', 'Sobre']) {
+    await win.webContents.executeJavaScript(`[...document.querySelectorAll('.tab')].find((b) => b.textContent === ${JSON.stringify(aba)})?.click()`);
+    await espera(2500);
+    console.log(`ABA ${aba}: ${await win.webContents.executeJavaScript("document.querySelector('#main').innerText.slice(0, 120).replace(/\\n/g, ' | ')")}`);
+    if (dir) fs.writeFileSync(path.join(dir, `config-${aba === 'Sobre' ? 'sobre' : 'ia'}.png`), (await win.webContents.capturePage()).toPNG());
+  }
   console.log(erros.length ? `ERROS_CONSOLE: ${erros.join(' || ')}` : 'SEM_ERROS_CONSOLE');
   console.log('AGENTUDO_OK');
   sair = true; app.quit();
@@ -236,8 +246,8 @@ app.whenReady().then(() => {
   criarTray();
   scheduler.iniciar(notificar);
   setTimeout(() => memory.buildIndex(true), 1500);
-  if (app.isPackaged) {
-    try { const { autoUpdater } = require('electron-updater'); autoUpdater.checkForUpdatesAndNotify().catch(() => {}); } catch {}
-  }
+  try {
+    updater.iniciar({ notificar, aoMudar: (st) => { if (win && !win.isDestroyed()) win.webContents.send('atualizacao', st); } });
+  } catch (e) { console.error('atualizador:', e.message); }
   if (process.argv.includes('--teste-fumaca')) testeFumaca();
 });

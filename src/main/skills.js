@@ -37,7 +37,7 @@ function lerPasta(base, origem, out) {
     const { meta } = parseFrontmatter(fs.readFileSync(f, 'utf8'));
     const nome = meta.name || d.name;
     if (out.some((s) => s.nome === nome)) continue;
-    out.push({ nome, descricao: meta.description || '', categoria: meta.categoria || (origem === 'claude' ? 'claude-code' : 'geral'), icone: meta.icone || '✨', origem, arquivo: f, pacote: origem === 'instalada' ? path.relative(INSTALADAS, path.dirname(path.dirname(f))).split(path.sep)[0] : null });
+    out.push({ nome, descricao: meta.description || '', categoria: meta.categoria || (origem === 'claude' ? 'claude-code' : 'geral'), icone: meta.icone || '', origem, arquivo: f, pacote: origem === 'instalada' ? path.relative(INSTALADAS, path.dirname(path.dirname(f))).split(path.sep)[0] : null });
   }
 }
 

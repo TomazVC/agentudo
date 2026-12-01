@@ -11,8 +11,8 @@ export default async function calendario(el, { ir }) {
   const titulo = h('h2', { style: { margin: 0 } });
   el.append(
     pageHead('Calendário editorial', 'Planeje, acompanhe o status e receba lembretes do que vai ao ar.',
-      h('button', { class: 'btn', onclick: () => ir('chat', { rascunho: 'Use a skill calendario-editorial e planeje meus conteúdos da próxima semana (3 Reels, 2 carrosséis e 2 posts de LinkedIn), adicionando ao calendário.' }) }, '✨ Planejar com IA'),
-      h('button', { class: 'btn pri', onclick: () => editar({ data: hojeISO() }) }, '＋ Novo conteúdo')),
+      h('button', { class: 'btn', onclick: () => ir('chat', { rascunho: 'Use a skill calendario-editorial e planeje meus conteúdos da próxima semana (3 Reels, 2 carrosséis e 2 posts de LinkedIn), adicionando ao calendário.' }) }, 'Planejar com IA'),
+      h('button', { class: 'btn pri', onclick: () => editar({ data: hojeISO() }) }, '+ Novo conteúdo')),
     h('div', { class: 'row between', style: { marginBottom: '14px' } },
       h('div', { class: 'row' }, h('button', { class: 'btn sm', onclick: () => { ref.setMonth(ref.getMonth() - 1); render(); } }, '‹'), titulo, h('button', { class: 'btn sm', onclick: () => { ref.setMonth(ref.getMonth() + 1); render(); } }, '›'), h('button', { class: 'btn sm ghost', onclick: () => { ref = new Date(); ref.setDate(1); render(); } }, 'Hoje')),
       tabs),
@@ -81,7 +81,7 @@ export default async function calendario(el, { ir }) {
     };
     f.roteiro.value = it.roteiro || ''; f.legenda.value = it.legenda || ''; f.notas.value = it.notas || '';
     modal((fechar) => [
-      h('h2', {}, novo ? '＋ Novo conteúdo' : '✏️ Editar conteúdo'),
+      h('h2', {}, novo ? '+ Novo conteúdo' : 'Editar conteúdo'),
       h('div', { class: 'stack' }, field('Título', f.titulo),
         h('div', { class: 'grid g3' }, field('Data', f.data), field('Hora', f.hora), field('Status', f.status)),
         h('div', { class: 'grid g3' }, field('Canal', f.canal), field('Formato', f.formato), field('Pilar', f.pilar)),
@@ -92,7 +92,7 @@ export default async function calendario(el, { ir }) {
           !novo ? h('button', { class: 'btn danger', onclick: async () => { if (await confirmar('Remover este conteúdo do calendário?')) { await tentar(() => api('editorial.remover', it.id)); fechar(); render(); } } }, 'Remover') : null,
           !novo ? h('button', { class: 'btn', onclick: async () => { const r = await tentar(() => api('editorial.enviarParaAgenda', it.id, 'google')); if (r) toast('Enviado ao Google Agenda'); } }, '→ Google Agenda') : null,
           !novo ? h('button', { class: 'btn', onclick: async () => { const r = await tentar(() => api('editorial.enviarParaAgenda', it.id, 'outlook')); if (r) toast('Enviado ao Outlook'); } }, '→ Outlook') : null,
-          !novo ? h('button', { class: 'btn', onclick: () => { fechar(); ir('chat', { rascunho: `Use as skills roteiro e copywriter para escrever o roteiro e a legenda do conteúdo "${it.titulo}" (${it.formato} para ${it.canal}, id ${it.id}) e atualize o item no calendário.` }); } }, '✨ Roteiro com IA') : null),
+          !novo ? h('button', { class: 'btn', onclick: () => { fechar(); ir('chat', { rascunho: `Use as skills roteiro e copywriter para escrever o roteiro e a legenda do conteúdo "${it.titulo}" (${it.formato} para ${it.canal}, id ${it.id}) e atualize o item no calendário.` }); } }, 'Roteiro com IA') : null),
         h('div', { class: 'row' }, h('button', { class: 'btn', onclick: fechar }, 'Cancelar'),
           h('button', { class: 'btn pri', onclick: async () => {
             const d = { titulo: f.titulo.value.trim(), data: f.data.value, hora: f.hora.value, canal: f.canal.value, formato: f.formato.value, status: f.status.value, pilar: f.pilar.value, responsavel: f.responsavel.value, roteiro: f.roteiro.value, legenda: f.legenda.value, notas: f.notas.value, notificar: f.notificar.checked };

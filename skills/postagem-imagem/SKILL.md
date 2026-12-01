@@ -2,7 +2,6 @@
 name: postagem-imagem
 description: Prepara posts de imagem para feed, carrossel, stories e LinkedIn, com tamanhos certos, estrutura de slides, texto alternativo e legenda. Use quando o usuário pedir "post de feed", "montar carrossel", "fazer story", "postar imagem no LinkedIn" ou "preparar arte para publicar".
 categoria: imagem
-icone: 🖼️
 ---
 
 # Postagem de imagem

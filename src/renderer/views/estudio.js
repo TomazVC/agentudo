@@ -10,11 +10,11 @@ export default async function estudio(el) {
   const tabs = h('div', { class: 'tabs' });
   const corpo = h('div');
   el.append(pageHead('Estúdio', 'Edição rápida por ocasião — escolha o tipo de edição e o Agentudo faz o resto. Os arquivos saem na pasta “Agentudo-editados”, ao lado do original.'), h('div', { style: { marginBottom: '14px' } }, tabs), corpo);
-  const desenharTabs = () => { tabs.innerHTML = ''; for (const [k, l] of [['video', '🎬 Vídeo'], ['imagem', '🖼️ Imagem'], ['transcrever', '📝 Transcrever']]) tabs.append(h('button', { class: `tab ${aba === k ? 'on' : ''}`, onclick: () => { aba = k; desenharTabs(); render(); } }, l)); };
+  const desenharTabs = () => { tabs.innerHTML = ''; for (const [k, l] of [['video', 'Vídeo'], ['imagem', 'Imagem'], ['transcrever', 'Transcrever']]) tabs.append(h('button', { class: `tab ${aba === k ? 'on' : ''}`, onclick: () => { aba = k; desenharTabs(); render(); } }, l)); };
 
   function resultado(r) {
     const arquivos = r.saidas || [r.saida];
-    return h('div', { class: 'card flat', style: { marginTop: '14px', borderColor: 'var(--ok)' } }, h('h3', {}, '✅ Pronto!'),
+    return h('div', { class: 'card flat', style: { marginTop: '14px', borderColor: 'var(--ok)' } }, h('h3', {}, 'Pronto!'),
       ...arquivos.map((a) => h('div', { class: 'li' }, h('div', { class: 'grow mono' }, a), h('button', { class: 'btn sm', onclick: () => api('sistema.abrir', a) }, 'Abrir'), h('button', { class: 'btn sm', onclick: () => api('sistema.mostrar', a) }, 'Mostrar na pasta'))),
       r.legenda ? h('p', { class: 'small muted' }, `Legenda (SRT): ${r.legenda}`) : null);
   }
@@ -50,7 +50,7 @@ export default async function estudio(el) {
     };
     const zona = dropZone(tipo === 'video' ? 'Solte seu vídeo' : 'Solte sua imagem', tipo === 'video' ? VIDEO : IMAGEM, (f) => { arquivo = f; info.textContent = `Arquivo: ${f}`; });
     const bar = barra(); bar.style.display = 'none';
-    const go = h('button', { class: 'btn pri' }, tipo === 'video' ? '🎬 Editar vídeo' : '🖼️ Editar imagem');
+    const go = h('button', { class: 'btn pri' }, tipo === 'video' ? 'Editar vídeo' : 'Editar imagem');
     go.onclick = async () => {
       if (!arquivo) return toast('Escolha um arquivo primeiro', 'err');
       const op = {}; for (const [k, v] of Object.entries(campos)) if (v.value) op[k] = v.value;
@@ -78,10 +78,10 @@ export default async function estudio(el) {
       if (r) {
         const ta = h('textarea', { rows: 14 }); ta.value = r.texto;
         out.append(h('div', { class: 'card' }, h('div', { class: 'row between' }, h('h2', {}, 'Transcrição'), h('div', { class: 'row' },
-          h('button', { class: 'btn sm', onclick: () => { navigator.clipboard.writeText(ta.value); toast('Copiado'); } }, '📋 Copiar'),
-          h('button', { class: 'btn sm', onclick: async () => { const n = await tentar(() => api('memoria.salvar', { titulo: `Transcrição — ${arquivo.split(/[\\/]/).pop()}`, conteudo: ta.value, pasta: 'Notas', tags: ['transcricao'] })); if (n) toast(`Salvo em ${n.caminho}`); } }, '💾 Memória'))), ta));
+          h('button', { class: 'btn sm', onclick: () => { navigator.clipboard.writeText(ta.value); toast('Copiado'); } }, 'Copiar'),
+          h('button', { class: 'btn sm', onclick: async () => { const n = await tentar(() => api('memoria.salvar', { titulo: `Transcrição — ${arquivo.split(/[\\/]/).pop()}`, conteudo: ta.value, pasta: 'Notas', tags: ['transcricao'] })); if (n) toast(`Salvo em ${n.caminho}`); } }, 'Memória'))), ta));
       }
-    } }, '📝 Transcrever');
+    } }, 'Transcrever');
     return h('div', { class: 'stack' }, h('div', { class: 'card' }, zona, info, h('p', { class: 'small muted' }, 'Usa a chave da OpenAI (Whisper). Para legenda queimada no vídeo, use o preset “Legenda queimada” na aba Vídeo.')), h('div', { class: 'row' }, btn), out);
   }
 

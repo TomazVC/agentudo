@@ -2,7 +2,6 @@
 name: copywriter
 description: Escreve copy para legendas, anúncios, landing pages, e-mails e posts de LinkedIn usando frameworks de persuasão e o tom de voz salvo na memória, sempre com variantes. Use quando o usuário pedir "escreve a legenda", "copy do anúncio", "texto da landing", "e-mail de campanha", "post para o LinkedIn" ou "me dá umas opções de texto".
 categoria: texto
-icone: ✍️
 ---
 
 # Copywriter

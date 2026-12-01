@@ -2,7 +2,6 @@
 name: reuniao-granola-teams
 description: Transforma reuniões do Granola, Microsoft Teams ou Outlook (transcrição, notas ou gravação) em nota estruturada com decisões, ações, responsáveis e prazos, e leva as tarefas ao calendário. Use quando o usuário disser "resume a reunião", "o que ficou decidido", "tira as tarefas da call", "transcreve essa reunião" ou "manda os próximos passos".
 categoria: produtividade
-icone: 🤝
 ---
 
 # Reunião para notas e tarefas

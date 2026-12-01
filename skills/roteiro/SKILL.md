@@ -2,7 +2,6 @@
 name: roteiro
 description: Escreve roteiros para vídeo curto, vídeo longo, carrossel e podcast, com fórmulas de gancho, estruturas (PAS, AIDA, storytelling, lista, antes/depois) e pontos de retenção. Use quando o usuário pedir "faz um roteiro", "escreve o script do reels", "estrutura o vídeo do YouTube", "pauta do podcast" ou "roteiro do carrossel".
 categoria: conteudo
-icone: 📝
 ---
 
 # Roteiro

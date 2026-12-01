@@ -1,4 +1,6 @@
 // Utilitários da interface (sem frameworks).
+import { icone, temIcone } from './icons.js';
+export { icone };
 export const api = (nome, ...args) => window.agentudo.call(nome, ...args);
 export const on = (canal, fn) => window.agentudo.on(canal, fn);
 
@@ -77,7 +79,8 @@ export function pageHead(titulo, sub, ...acoes) {
   return h('div', { class: 'page-head' }, h('div', {}, h('h1', {}, titulo), sub ? h('p', { class: 'sub' }, sub) : null), h('div', { class: 'row' }, ...acoes));
 }
 
-export function empty(icone, texto, ...extra) { return h('div', { class: 'empty' }, h('div', { class: 'big' }, icone), h('p', {}, texto), ...extra); }
+const iconeSvg = icone;
+export function empty(icone, texto, ...extra) { return h('div', { class: 'empty' }, icone && temIcone(icone) ? h('div', { class: 'big' }, iconeSvg(icone, 30)) : null, h('p', {}, texto), ...extra); }
 
 export function fmtData(iso, opts = { dateStyle: 'medium' }) {
   if (!iso) return '';
@@ -117,7 +120,7 @@ export function md(texto) {
 }
 
 export function dropZone(texto, filtros, onFile, { multi = false } = {}) {
-  const z = h('div', { class: 'drop' }, h('div', { style: { fontSize: '28px' } }, '📂'), h('div', {}, texto), h('div', { class: 'small' }, 'Arraste aqui ou clique para escolher'));
+  const z = h('div', { class: 'drop' }, h('div', { class: 'big' }, icone('pasta', 28)), h('div', {}, texto), h('div', { class: 'small' }, 'Arraste aqui ou clique para escolher'));
   z.addEventListener('click', async () => { const f = await api('sistema.escolherArquivo', filtros, multi); if (f) onFile(f); });
   z.addEventListener('dragover', (e) => { e.preventDefault(); z.classList.add('over'); });
   z.addEventListener('dragleave', () => z.classList.remove('over'));

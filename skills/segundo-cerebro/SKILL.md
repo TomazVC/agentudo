@@ -2,7 +2,6 @@
 name: segundo-cerebro
 description: Aplica o método de segundo cérebro (capturar, organizar com PARA, destilar, expressar), conduz revisões diária e semanal e usa o vault THE-Memory de forma seletiva e segura, ligando notas entre si. Use quando o usuário disser "anota isso", "guarda na memória", "organiza minhas notas", "revisão da semana", "o que eu já sei sobre", "onde eu salvei" ou "liga essa nota com".
 categoria: produtividade
-icone: 🧠
 ---
 
 # Segundo cérebro

@@ -2,7 +2,6 @@
 name: humanizer
 description: Reescreve textos gerados por IA para que soem humanos e naturais em português do Brasil, removendo vícios típicos sem mudar o sentido. Use quando o usuário disser "humaniza esse texto", "tá com cara de IA", "deixa mais natural", "tira o jeito de robô" ou antes de entregar qualquer legenda, roteiro ou copy final.
 categoria: texto
-icone: 🧑
 ---
 
 # Humanizer

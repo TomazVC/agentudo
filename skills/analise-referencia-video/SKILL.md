@@ -2,7 +2,6 @@
 name: analise-referencia-video
 description: Analisa um vídeo de referência enviado pelo usuário (quadros e transcrição pela tela Referências do Agentudo), identifica gancho, estrutura, ritmo de edição, texto na tela, áudio e CTA, e gera um playbook reutilizável salvo na memória. Use quando o usuário disser "analisa esse vídeo", "quero um vídeo igual a esse", "o que esse reels faz de bom", "aprende com essa referência" ou enviar um vídeo como exemplo.
 categoria: video
-icone: 🔍
 ---
 
 # Análise de vídeo de referência

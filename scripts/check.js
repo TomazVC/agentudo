@@ -91,6 +91,54 @@ function arquivos(dir) { return fs.readdirSync(dir, { withFileTypes: true }).fla
     for (const m of [{ id: 1, method: 'initialize', params: {} }, { id: 2, method: 'tools/list' }, { id: 3, method: 'tools/call', params: { name: 'buscar_memoria', arguments: { consulta: 'contexto' } } }]) p.stdin.write(JSON.stringify({ jsonrpc: '2.0', ...m }) + '\n');
   }));
 
+  await t('servidor MCP em modo ponte (conta do Claude/ChatGPT)', () => new Promise((res, rej) => {
+    const http = require('http');
+    const chamadas = [];
+    const srv = http.createServer((req, resp) => {
+      let corpo = ''; req.on('data', (d) => { corpo += d; });
+      req.on('end', async () => {
+        if (req.headers.authorization !== 'Bearer tk') { resp.writeHead(403); return resp.end(); }
+        const r = req.url === '/ferramentas' ? tools.definicoes() : (chamadas.push(JSON.parse(corpo)), await tools.executar(JSON.parse(corpo).nome, JSON.parse(corpo).args));
+        resp.end(JSON.stringify(r));
+      });
+    }).listen(0, '127.0.0.1', () => {
+      store.setSettings({ permissoes: { claudeDesktop: false } });
+      const p = spawn(process.execPath, [path.join(ROOT, 'src', 'mcp', 'server.js')], { env: { ...process.env, AGENTUDO_PONTE: `http://127.0.0.1:${srv.address().port}`, AGENTUDO_PONTE_TOKEN: 'tk' } });
+      let buf = '';
+      const fim = (e) => { clearTimeout(timer); p.kill(); srv.close(); e ? rej(e) : res(); };
+      const timer = setTimeout(() => fim(new Error('timeout')), 8000);
+      p.stdout.on('data', (d) => {
+        buf += d;
+        const linhas = buf.split('\n').filter(Boolean);
+        if (linhas.length < 2) return;
+        const lista = JSON.parse(linhas[0]).result.tools;
+        const chamada = JSON.parse(linhas[1]).result;
+        if (lista.length !== tools.definicoes().length) return fim(new Error(`ponte listou ${lista.length} ferramentas`));
+        if (chamada.isError || chamadas[0]?.nome !== 'buscar_memoria') return fim(new Error(JSON.stringify(chamada).slice(0, 200)));
+        fim();
+      });
+      for (const m of [{ id: 1, method: 'tools/list' }, { id: 2, method: 'tools/call', params: { name: 'buscar_memoria', arguments: { consulta: 'contexto' } } }]) p.stdin.write(JSON.stringify({ jsonrpc: '2.0', ...m }) + '\n');
+    });
+  }));
+
+  await t('contas: status e pedido montado', () => {
+    const contas = require('../src/main/contas');
+    const st = contas.status();
+    if (!st['claude-conta'] || !st['chatgpt-conta'] || !st['claude-conta'].comandoInstalar) throw new Error(JSON.stringify(st));
+    const pedido = contas.montarPedido('SISTEMA', [{ role: 'user', content: 'oi' }, { role: 'assistant', content: 'olá' }, { role: 'user', content: 'tudo bem?' }]);
+    if (!pedido.includes('SISTEMA') || !pedido.includes('Agentudo: olá') || !pedido.trim().endsWith('tudo bem?')) throw new Error(pedido);
+  });
+
+  await t('sem emojis na interface e nas skills', () => {
+    const emo = /[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{FE0F}]/u;
+    const listar = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((x) => (x.isDirectory() ? listar(path.join(d, x.name)) : [path.join(d, x.name)]));
+    const achados = [...listar(path.join(ROOT, 'src')), ...listar(path.join(ROOT, 'skills')), path.join(ROOT, 'README.md')]
+      .filter((f) => /\.(js|md|html|css)$/.test(f))
+      .flatMap((f) => fs.readFileSync(f, 'utf8').split('\n').map((l, i) => [f, i + 1, l]))
+      .filter(([, , l]) => emo.test(l.replace(/[✓✕]/g, '')));
+    if (achados.length) throw new Error(achados.slice(0, 5).map(([f, n]) => `${path.relative(ROOT, f)}:${n}`).join(', '));
+  });
+
   const media = require('../src/main/media');
   const vid = path.join(tmp, 'teste.mp4');
   await t('ffmpeg: vídeo de teste', () => media.run(media.FFMPEG, ['-y', '-f', 'lavfi', '-i', 'testsrc2=size=1280x720:rate=30', '-f', 'lavfi', '-i', 'sine=frequency=440', '-t', '6', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', vid]));

@@ -2,7 +2,6 @@
 name: postagem-video
 description: Prepara e publica vídeos em Reels, Shorts, TikTok, YouTube e LinkedIn, com formato certo, legenda, hashtags e horário. Use quando o usuário disser "postar esse vídeo", "publicar o reels", "subir no YouTube", "preparar o vídeo para o TikTok" ou "agendar o vídeo".
 categoria: video
-icone: 🎬
 ---
 
 # Postagem de vídeo

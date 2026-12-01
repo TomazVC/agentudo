@@ -21,7 +21,7 @@ async function tick(notificar) {
       if (!it.notificar || it.notificado || it.status === 'publicado') continue;
       const quando = it.hora ? new Date(`${it.data}T${it.hora}:00-03:00`).getTime() : null;
       if (quando === null || quando - agora <= antecedencia) {
-        notificar(`📅 Conteúdo de hoje: ${it.titulo}`, `${it.formato} · ${it.canal}${it.hora ? ` às ${it.hora}` : ''} — status: ${it.status}`, { rota: 'calendario' });
+        notificar(`Conteúdo de hoje: ${it.titulo}`, `${it.formato} · ${it.canal}${it.hora ? ` às ${it.hora}` : ''} — status: ${it.status}`, { rota: 'calendario' });
         editorial.markNotified(it.id);
       }
     }
@@ -36,7 +36,7 @@ async function tick(notificar) {
         const key = `${e.origem}:${e.id}:${e.inicio}`;
         if (avisados.has(key)) continue;
         avisados.add(key);
-        notificar(`⏰ Em breve: ${e.titulo}`, `${new Date(e.inicio).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}${e.teams ? ' · Teams' : ''}${e.local ? ' · ' + e.local : ''}`, { rota: 'agenda', link: e.link });
+        notificar(`Em breve: ${e.titulo}`, `${new Date(e.inicio).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}${e.teams ? ' · Teams' : ''}${e.local ? ' · ' + e.local : ''}`, { rota: 'agenda', link: e.link });
       }
     } catch { /* sem agenda conectada */ }
   }
@@ -46,7 +46,7 @@ async function tick(notificar) {
   if (s.notificacoes.resumoDiario && horaSP() >= s.notificacoes.resumoDiario && estado.ultimoResumo !== hoje) {
     store.writeJson('agendador.json', { ...estado, ultimoResumo: hoje });
     const itens = editorial.list({ de: hoje, ate: hoje });
-    notificar('🧠 Bom dia! Seu resumo do Agentudo', itens.length ? `${itens.length} conteúdo(s) no calendário hoje: ${itens.map((i) => i.titulo).slice(0, 3).join(', ')}` : 'Nenhum conteúdo agendado para hoje. Que tal planejar a semana?', { rota: 'inicio' });
+    notificar('Bom dia! Seu resumo do Agentudo', itens.length ? `${itens.length} conteúdo(s) no calendário hoje: ${itens.map((i) => i.titulo).slice(0, 3).join(', ')}` : 'Nenhum conteúdo agendado para hoje. Que tal planejar a semana?', { rota: 'inicio' });
   }
 }
 

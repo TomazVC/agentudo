@@ -2,7 +2,6 @@
 name: edicao-imagem
 description: Define e aplica a edição de imagem certa para cada uso (feed, carrossel educativo, thumbnail, citação, produto, evento), cuidando de cor, tipografia e legibilidade. Use quando o usuário pedir "edita essa foto", "faz a thumb", "arte de citação", "ajeita a imagem do produto" ou "deixa pronta para o feed".
 categoria: imagem
-icone: 🎨
 ---
 
 # Edição de imagem

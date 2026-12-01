@@ -2,7 +2,6 @@
 name: calendario-editorial
 description: Planeja e mantém o calendário editorial com pilares, frequência, status de produção e um ritual semanal de planejamento, incluindo lembretes. Use quando o usuário disser "planeja o mês", "monta o calendário", "o que vamos postar essa semana", "muda o status desse post", "o que está atrasado" ou "organiza a pauta".
 categoria: produtividade
-icone: 📅
 ---
 
 # Calendário editorial

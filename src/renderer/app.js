@@ -1,4 +1,4 @@
-import { h, api, on } from './lib.js';
+import { h, api, on, icone } from './lib.js';
 import inicio from './views/inicio.js';
 import chat from './views/chat.js';
 import memoria from './views/memoria.js';
@@ -15,19 +15,19 @@ import config from './views/config.js';
 import { boasVindas } from './views/onboarding.js';
 
 const ROTAS = [
-  { sec: null, id: 'inicio', ic: '🏠', nome: 'Início', view: inicio },
-  { sec: null, id: 'chat', ic: '💬', nome: 'Conversar', view: chat, cheia: true },
-  { sec: null, id: 'memoria', ic: '🧠', nome: 'Memória', view: memoria },
-  { sec: 'Organização', id: 'calendario', ic: '📅', nome: 'Calendário editorial', view: calendario },
-  { sec: 'Organização', id: 'agenda', ic: '🗓️', nome: 'Agenda e reuniões', view: agenda },
-  { sec: 'Conteúdo', id: 'marketing', ic: '📈', nome: 'Marketing', view: marketing },
-  { sec: 'Conteúdo', id: 'estudio', ic: '🎬', nome: 'Estúdio', view: estudio },
-  { sec: 'Conteúdo', id: 'referencias', ic: '🔍', nome: 'Referências', view: referencias },
-  { sec: 'Conteúdo', id: 'voz', ic: '🎙️', nome: 'Voz', view: voz },
-  { sec: 'Conteúdo', id: 'publicar', ic: '🚀', nome: 'Publicar', view: publicar },
-  { sec: 'Ajustes', id: 'skills', ic: '✨', nome: 'Skills', view: skills },
-  { sec: 'Ajustes', id: 'conexoes', ic: '🔌', nome: 'Conexões', view: conexoes },
-  { sec: 'Ajustes', id: 'config', ic: '⚙️', nome: 'Configurações', view: config },
+  { sec: null, id: 'inicio', ic: 'inicio', nome: 'Início', view: inicio },
+  { sec: null, id: 'chat', ic: 'chat', nome: 'Conversar', view: chat, cheia: true },
+  { sec: null, id: 'memoria', ic: 'memoria', nome: 'Memória', view: memoria },
+  { sec: 'Organização', id: 'calendario', ic: 'calendario', nome: 'Calendário editorial', view: calendario },
+  { sec: 'Organização', id: 'agenda', ic: 'agenda', nome: 'Agenda e reuniões', view: agenda },
+  { sec: 'Conteúdo', id: 'marketing', ic: 'marketing', nome: 'Marketing', view: marketing },
+  { sec: 'Conteúdo', id: 'estudio', ic: 'estudio', nome: 'Estúdio', view: estudio },
+  { sec: 'Conteúdo', id: 'referencias', ic: 'referencias', nome: 'Referências', view: referencias },
+  { sec: 'Conteúdo', id: 'voz', ic: 'voz', nome: 'Voz', view: voz },
+  { sec: 'Conteúdo', id: 'publicar', ic: 'publicar', nome: 'Publicar', view: publicar },
+  { sec: 'Ajustes', id: 'skills', ic: 'skills', nome: 'Skills', view: skills },
+  { sec: 'Ajustes', id: 'conexoes', ic: 'conexoes', nome: 'Conexões', view: conexoes },
+  { sec: 'Ajustes', id: 'config', ic: 'config', nome: 'Configurações', view: config },
 ];
 
 let atual = null;
@@ -43,11 +43,11 @@ export async function aplicarTema() {
 function sidebar() {
   const side = document.getElementById('side');
   side.innerHTML = '';
-  side.append(h('div', { class: 'brand' }, h('div', { class: 'logo' }, '🧠'), 'Agentudo'));
+  side.append(h('div', { class: 'brand' }, h('div', { class: 'logo' }, icone('memoria', 20)), 'Agentudo'));
   let sec = undefined;
   for (const r of ROTAS) {
     if (r.sec !== sec) { sec = r.sec; if (sec) side.append(h('div', { class: 'nav-sec' }, sec)); }
-    side.append(h('button', { class: `nav ${atual === r.id ? 'on' : ''}`, onclick: () => ir(r.id) }, h('span', { class: 'ic' }, r.ic), r.nome));
+    side.append(h('button', { class: `nav ${atual === r.id ? 'on' : ''}`, onclick: () => ir(r.id) }, h('span', { class: 'ic' }, icone(r.ic)), r.nome));
   }
 }
 
@@ -69,6 +69,16 @@ window.addEventListener('DOMContentLoaded', async () => {
   const c = await aplicarTema();
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', aplicarTema);
   on('navegar', (rota) => ir(rota));
+  const faixa = (st) => {
+    document.querySelector('.faixa-atualizacao')?.remove();
+    if (st?.estado !== 'pronta' && st?.estado !== 'disponivel') return;
+    document.body.append(h('div', { class: 'faixa-atualizacao' },
+      h('span', {}, st.estado === 'pronta' ? `Versão ${st.nova} pronta.` : `Versão ${st.nova} disponível.`),
+      h('button', { class: 'btn pri sm', onclick: () => api('atualizacao.instalar') }, st.estado === 'pronta' ? 'Reiniciar e atualizar' : 'Baixar'),
+      h('button', { class: 'btn ghost sm', onclick: (e) => e.target.closest('.faixa-atualizacao').remove() }, 'Depois')));
+  };
+  on('atualizacao', faixa);
+  api('atualizacao.estado').then(faixa).catch(() => {});
   await ir('inicio');
   if (!c.nome && !c.segredos.anthropicKey && !c.segredos.openaiKey) boasVindas(() => ir('inicio'));
 });

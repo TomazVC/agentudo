@@ -20,13 +20,13 @@ export default async function skills(el, { ir }) {
       for (const s of lista) (grupos[s.origem === 'embutida' ? s.categoria : s.origem === 'instalada' ? `pacote:${s.pacote}` : 'claude-code'] ||= []).push(s);
       corpo.append(h('p', { class: 'small muted' }, `${lista.length} skills · ${lista.filter((s) => s.ativa).length} ativas. Também leio as skills instaladas no Claude Code (~/.claude/skills).`));
       for (const [g, itens] of Object.entries(grupos)) {
-        const nomeG = g.startsWith('pacote:') ? `📦 ${g.slice(7)}` : CATS[g] || g;
+        const nomeG = g.startsWith('pacote:') ? `${g.slice(7)}` : CATS[g] || g;
         corpo.append(h('h2', { style: { marginTop: '18px' } }, nomeG), h('div', { class: 'grid g2' }, itens.map((s) => h('div', { class: 'card flat' },
-          h('div', { class: 'row between', style: { flexWrap: 'nowrap' } }, h('div', { style: { fontWeight: 800 } }, `${s.icone} ${s.nome}`), sw(s.ativa, (v) => api('skills.alternar', s.nome, v))),
+          h('div', { class: 'row between', style: { flexWrap: 'nowrap' } }, h('div', { style: { fontWeight: 800 } }, s.nome), sw(s.ativa, (v) => api('skills.alternar', s.nome, v))),
           h('p', { class: 'small muted', style: { margin: '6px 0 8px' } }, s.descricao.slice(0, 220)),
           h('div', { class: 'row' }, h('button', { class: 'btn sm', onclick: () => ver(s.nome) }, 'Ver instruções'), h('button', { class: 'btn sm', onclick: () => ir('chat', { rascunho: `Use a skill ${s.nome} para ` }) }, 'Usar agora'))))));
       }
-      if (!lista.length) corpo.append(empty('✨', 'Nenhuma skill encontrada.'));
+      if (!lista.length) corpo.append(empty('skills', 'Nenhuma skill encontrada.'));
     } else {
       const cat = (await api('skills.catalogo')).filter((s) => !q || (s.nome + s.descricao + s.id).toLowerCase().includes(q));
       const url = input('', { placeholder: 'https://github.com/dono/repositorio' });
@@ -34,7 +34,7 @@ export default async function skills(el, { ir }) {
       corpo.append(h('div', { class: 'grid g2' }, cat.map((s) => {
         const bar = h('div', { class: 'small muted' });
         const acao = s.tipo === 'mcp'
-          ? h('button', { class: 'btn sm', onclick: async () => { const r = await tentar(() => api('claude.adicionarMcp', s.id)); if (r) toast('Adicionado ao Claude Desktop — reinicie o Claude.'); } }, '🔌 Ligar no Claude Desktop')
+          ? h('button', { class: 'btn sm', onclick: async () => { const r = await tentar(() => api('claude.adicionarMcp', s.id)); if (r) toast('Adicionado ao Claude Desktop — reinicie o Claude.'); } }, 'Ligar no Claude Desktop')
           : s.instalado
             ? h('button', { class: 'btn sm danger', onclick: async () => { if (await confirmar(`Remover o pacote ${s.nome}?`)) { await api('skills.desinstalar', s.id); render(); } } }, 'Remover')
             : h('button', { class: 'btn sm pri', onclick: async (e) => {
@@ -49,14 +49,14 @@ export default async function skills(el, { ir }) {
           h('p', { class: 'small muted', style: { margin: '6px 0 8px' } }, s.descricao || ''),
           h('div', { class: 'small mono muted' }, s.repo || (s.mcp ? `${s.mcp.command} ${(s.mcp.args || []).join(' ')}` : '')),
           s.nota ? h('div', { class: 'small muted', style: { marginTop: '4px' } }, s.nota) : null,
-          h('div', { class: 'row', style: { marginTop: '10px' } }, s.repo || s.tipo === 'mcp' ? acao : null, s.repo && s.mcp ? h('button', { class: 'btn sm', onclick: async () => { const r = await tentar(() => api('claude.adicionarMcp', s.id)); if (r) toast('MCP adicionado ao Claude Desktop — reinicie o Claude.'); } }, '🔌 MCP') : null, s.repo ? h('button', { class: 'btn sm ghost', onclick: () => api('sistema.link', `https://github.com/${s.repo}`) }, 'GitHub ↗') : null, bar));
+          h('div', { class: 'row', style: { marginTop: '10px' } }, s.repo || s.tipo === 'mcp' ? acao : null, s.repo && s.mcp ? h('button', { class: 'btn sm', onclick: async () => { const r = await tentar(() => api('claude.adicionarMcp', s.id)); if (r) toast('MCP adicionado ao Claude Desktop — reinicie o Claude.'); } }, 'MCP') : null, s.repo ? h('button', { class: 'btn sm ghost', onclick: () => api('sistema.link', `https://github.com/${s.repo}`) }, 'GitHub ↗') : null, bar));
       })));
     }
   }
 
   async function ver(nome) {
     const s = await tentar(() => api('skills.ler', nome));
-    if (s) modal((f) => [h('div', { class: 'row between' }, h('h2', {}, `${s.icone} ${s.nome}`), h('button', { class: 'btn sm', onclick: f }, 'Fechar')), h('p', { class: 'muted' }, s.descricao), h('hr'), md(s.instrucoes)], { largo: true });
+    if (s) modal((f) => [h('div', { class: 'row between' }, h('h2', {}, s.nome), h('button', { class: 'btn sm', onclick: f }, 'Fechar')), h('p', { class: 'muted' }, s.descricao), h('hr'), md(s.instrucoes)], { largo: true });
   }
 
   desenharTabs(); render();

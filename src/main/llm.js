@@ -1,16 +1,19 @@
 // Cérebro do Agentudo: conversa com Claude (Anthropic) ou ChatGPT (OpenAI), com ferramentas (agente).
 const store = require('./store');
 
+// Provedores: 'claude' e 'openai' (chave de API) ou 'claude-conta' e 'chatgpt-conta' (login da conta pelo CLI oficial).
 function provedor() {
   const s = store.getSettings();
   const pref = s.provider;
+  if (pref === 'claude-conta' || pref === 'chatgpt-conta') return pref;
   const temC = store.hasSecret('anthropicKey'), temO = store.hasSecret('openaiKey');
   if (pref === 'openai' && temO) return 'openai';
   if (pref === 'claude' && temC) return 'claude';
   if (temC) return 'claude';
   if (temO) return 'openai';
-  throw new Error('Conecte o Claude ou o ChatGPT em Configurações > Inteligência (cole sua chave de API).');
+  throw new Error('Conecte o Claude ou o ChatGPT em Configurações > Inteligência (entre com a sua conta ou cole uma chave de API).');
 }
+const porConta = (p) => p === 'claude-conta' || p === 'chatgpt-conta';
 
 async function claudeCall({ system, messages, tools, maxTokens = 4096 }) {
   const s = store.getSettings();
@@ -39,6 +42,9 @@ async function openaiCall({ system, messages, tools }) {
 // Resposta simples (sem ferramentas), com imagens opcionais (base64 JPEG).
 async function completar({ prompt, imagens = [], system = 'Você é o Agentudo, assistente de conteúdo e segundo cérebro. Responda em português do Brasil.' }) {
   const p = provedor();
+  if (porConta(p)) return require('./contas').perguntar(p, { prompt: `${system}
+
+${prompt}`, imagens });
   if (p === 'claude') {
     const content = [...imagens.map((b) => ({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: b } })), { type: 'text', text: prompt }];
     const j = await claudeCall({ system, messages: [{ role: 'user', content }], maxTokens: 4096 });
@@ -82,6 +88,10 @@ async function conversar(historico, onEvent = () => {}) {
   const defs = tools.definicoes();
   const system = systemPrompt();
   const p = provedor();
+  if (porConta(p)) {
+    const contas = require('./contas');
+    return contas.perguntar(p, { prompt: contas.montarPedido(system, historico), ferramentas: true, onEvent });
+  }
   const msgs = historico.map((m) => ({ role: m.role, content: m.content }));
   for (let passo = 0; passo < 12; passo++) {
     if (p === 'claude') {

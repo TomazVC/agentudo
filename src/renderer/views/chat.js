@@ -1,11 +1,11 @@
-import { h, api, on, md, toast, fmtData } from '../lib.js';
+import { h, icone, api, on, md, toast, fmtData } from '../lib.js';
 
 const NOMES = {
-  buscar_memoria: '🧠 buscando na memória', ler_nota: '📄 lendo nota', listar_notas: '🗂️ listando notas', salvar_nota: '💾 salvando nota', registrar_checkpoint: '📌 registrando checkpoint',
-  usar_skill: '✨ carregando skill', listar_calendario: '📅 lendo calendário', adicionar_ao_calendario: '📅 adicionando ao calendário', atualizar_item_calendario: '📅 atualizando calendário', remover_item_calendario: '📅 removendo item',
-  listar_eventos_agenda: '🗓️ lendo agenda', criar_evento_agenda: '🗓️ criando evento', listar_emails: '✉️ lendo e-mails', enviar_email: '✉️ enviando e-mail', listar_chats_teams: '💼 lendo Teams',
-  listar_reunioes: '🎧 listando reuniões', ler_reuniao: '🎧 lendo reunião', buscar_drive: '📁 buscando no Drive', desempenho_semana: '📈 analisando desempenho', listar_referencias: '🔍 lendo referências',
-  aplicar_preset_video: '🎬 editando vídeo', aplicar_preset_imagem: '🖼️ editando imagem', gerar_voz: '🎙️ gerando voz', transcrever: '📝 transcrevendo', publicar: '🚀 publicando', enviar_notificacao: '🔔 notificando',
+  buscar_memoria: 'buscando na memória', ler_nota: 'lendo nota', listar_notas: 'listando notas', salvar_nota: 'salvando nota', registrar_checkpoint: 'registrando checkpoint',
+  usar_skill: 'carregando skill', listar_calendario: 'lendo calendário', adicionar_ao_calendario: 'adicionando ao calendário', atualizar_item_calendario: 'atualizando calendário', remover_item_calendario: 'removendo item',
+  listar_eventos_agenda: 'lendo agenda', criar_evento_agenda: 'criando evento', listar_emails: 'lendo e-mails', enviar_email: 'enviando e-mail', listar_chats_teams: 'lendo Teams',
+  listar_reunioes: 'listando reuniões', ler_reuniao: 'lendo reunião', buscar_drive: 'buscando no Drive', desempenho_semana: 'analisando desempenho', listar_referencias: 'lendo referências',
+  aplicar_preset_video: 'editando vídeo', aplicar_preset_imagem: 'editando imagem', gerar_voz: 'gerando voz', transcrever: 'transcrevendo', publicar: 'publicando', enviar_notificacao: 'notificando',
 };
 
 const SUGESTOES = [
@@ -33,7 +33,7 @@ export default async function chat(main, { params }) {
   async function desenharLado() {
     const lista = await api('chat.lista');
     lado.innerHTML = '';
-    lado.append(h('button', { class: 'btn pri', style: { width: '100%', marginBottom: '12px' }, onclick: () => { conversaId = null; vazio(); desenharLado(); } }, '＋ Nova conversa'));
+    lado.append(h('button', { class: 'btn pri', style: { width: '100%', marginBottom: '12px' }, onclick: () => { conversaId = null; vazio(); desenharLado(); } }, '+ Nova conversa'));
     for (const c of lista) {
       lado.append(h('div', { class: `nav ${c.id === conversaId ? 'on' : ''}`, style: { justifyContent: 'space-between' }, onclick: () => abrir(c.id) },
         h('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, c.titulo),
@@ -43,7 +43,7 @@ export default async function chat(main, { params }) {
 
   function bolha(role, conteudo) {
     const bd = h('div', { class: 'bd' }, role === 'assistant' ? md(conteudo) : h('div', { style: { whiteSpace: 'pre-wrap' } }, conteudo));
-    const m = h('div', { class: `msg ${role === 'assistant' ? 'ai' : 'user'}` }, h('div', { class: 'av' }, role === 'assistant' ? '🧠' : '🙂'), bd);
+    const m = h('div', { class: `msg ${role === 'assistant' ? 'ai' : 'user'}` }, h('div', { class: 'av' }, role === 'assistant' ? icone('memoria') : icone('pessoa')), bd);
     msgsIn.append(m);
     msgs.scrollTop = msgs.scrollHeight;
     return bd;
@@ -52,7 +52,7 @@ export default async function chat(main, { params }) {
   function vazio() {
     msgsIn.innerHTML = '';
     msgsIn.append(h('div', { class: 'empty', style: { paddingTop: '12vh' } },
-      h('div', { class: 'big' }, '🧠'), h('h1', {}, 'Como posso ajudar?'),
+      h('div', { class: 'big' }, icone('memoria', 36)), h('h1', {}, 'Como posso ajudar?'),
       h('p', { class: 'muted' }, 'Consulto sua memória, agenda, calendário editorial, métricas e skills para responder.'),
       h('div', { class: 'sugs' }, SUGESTOES.map((s) => h('button', { class: 'sug', onclick: () => { ta.value = s; ta.focus(); if (!s.endsWith(': ')) enviar(); } }, s)))));
   }
@@ -78,7 +78,7 @@ export default async function chat(main, { params }) {
     bd.innerHTML = ''; bd.append(ferramentas, h('div', { class: 'typing' }, h('i'), h('i'), h('i')));
     const off = on('chat-evento', (ev) => {
       if (ev.tipo === 'ferramenta') ferramentas.append(h('span', { class: 'tool' }, NOMES[ev.nome] || ev.nome));
-      if (ev.tipo === 'ferramenta-ok' && ev.erro) ferramentas.lastChild?.append(' ⚠️');
+      if (ev.tipo === 'ferramenta-ok' && ev.erro) ferramentas.lastChild?.append(' (falhou)');
       msgs.scrollTop = msgs.scrollHeight;
     });
     try {
@@ -88,8 +88,8 @@ export default async function chat(main, { params }) {
       if (ferramentas.childNodes.length) bd.append(ferramentas);
       bd.append(md(r.resposta));
       bd.append(h('div', { class: 'row', style: { marginTop: '6px' } },
-        h('button', { class: 'btn ghost sm', onclick: () => { navigator.clipboard.writeText(r.resposta); toast('Copiado'); } }, '📋 Copiar'),
-        h('button', { class: 'btn ghost sm', onclick: async () => { try { const n = await api('memoria.salvar', { titulo: texto.slice(0, 70), conteudo: r.resposta, pasta: 'Notas', tags: ['conversa'] }); toast(`Salvo em ${n.caminho}`); } catch (e) { toast(e.message, 'err'); } } }, '💾 Salvar na memória')));
+        h('button', { class: 'btn ghost sm', onclick: () => { navigator.clipboard.writeText(r.resposta); toast('Copiado'); } }, 'Copiar'),
+        h('button', { class: 'btn ghost sm', onclick: async () => { try { const n = await api('memoria.salvar', { titulo: texto.slice(0, 70), conteudo: r.resposta, pasta: 'Notas', tags: ['conversa'] }); toast(`Salvo em ${n.caminho}`); } catch (e) { toast(e.message, 'err'); } } }, 'Salvar na memória')));
       desenharLado();
     } catch (e) {
       bd.innerHTML = '';

@@ -6,7 +6,7 @@ function b64url(buf) { return buf.toString('base64').replace(/\+/g, '-').replace
 
 const PAGINA_OK = `<!doctype html><meta charset="utf-8"><title>Agentudo</title>
 <body style="font-family:Nunito,system-ui,sans-serif;background:#f6f5f2;color:#2b2a28;display:grid;place-items:center;height:100vh;margin:0">
-<div style="text-align:center"><div style="font-size:48px">🧠</div><h2>Conectado ao Agentudo</h2><p>Pode fechar esta aba e voltar ao app.</p></div></body>`;
+<div style="text-align:center"><div style="font-size:48px"></div><h2>Conectado ao Agentudo</h2><p>Pode fechar esta aba e voltar ao app.</p></div></body>`;
 
 /**
  * @param {object} o

@@ -2,7 +2,6 @@
 name: seo-conteudo
 description: Aplica SEO de conteúdo e on-page para blog, YouTube e LinkedIn: intenção de busca, palavra-chave, título, meta descrição, estrutura de headings e otimização de descrição de vídeo. Use quando o usuário disser "otimiza para o Google", "SEO desse artigo", "título para o YouTube", "palavra-chave para esse tema", "meta description" ou "como ranquear esse post".
 categoria: marketing
-icone: 🔎
 ---
 
 # SEO de conteúdo

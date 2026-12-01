@@ -2,7 +2,6 @@
 name: conexao-google
 description: Usa a conta Google conectada no Agentudo (Agenda, Gmail, Drive e YouTube) para consultar compromissos, criar eventos, buscar arquivos e informações, sempre pedindo confirmação antes de enviar e-mails ou criar eventos. Use quando o usuário disser "o que tenho hoje na agenda", "marca uma reunião", "acha o arquivo no Drive", "rascunha um e-mail", "como está o canal do YouTube" ou "conecta com o Google".
 categoria: integracao
-icone: 🔗
 ---
 
 # Conexão Google

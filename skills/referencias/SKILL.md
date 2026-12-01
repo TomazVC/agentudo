@@ -2,7 +2,6 @@
 name: referencias
 description: Encontra, avalia e organiza boas referências (benchmarks, concorrentes, swipe file) e salva na memória com tags para reuso. Use quando o usuário disser "busca referências", "monta um swipe file", "quem faz isso bem", "benchmark de concorrentes", "guarda essa referência" ou "me inspira para esse tema".
 categoria: conteudo
-icone: 🔖
 ---
 
 # Referências

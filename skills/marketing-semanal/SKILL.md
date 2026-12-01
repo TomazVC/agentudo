@@ -2,7 +2,6 @@
 name: marketing-semanal
 description: Faz a revisão semanal de desempenho das redes (Instagram, Facebook, LinkedIn, Metricool ou CSV), ranqueia posts por engajamento, salvamentos, compartilhamentos e views, explica por que os melhores funcionaram e salva aprendizados na memória. Use quando o usuário pedir "relatório da semana", "como foram os posts", "o que performou", "análise semanal" ou "o que repetir na próxima semana".
 categoria: marketing
-icone: 📊
 ---
 
 # Marketing semanal

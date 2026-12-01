@@ -2,7 +2,6 @@
 name: edicao-video
 description: Escolhe e aplica o tipo de edição certo para cada ocasião (reels de gancho, podcast, tutorial, depoimento, institucional, bastidores, anúncio, narração), com ritmo de cortes, legendas e trilha. Use quando o usuário disser "edita esse vídeo", "que edição faço aqui", "deixa mais dinâmico", "corta o podcast" ou "prepara o vídeo para o anúncio".
 categoria: video
-icone: ✂️
 ---
 
 # Edição de vídeo
