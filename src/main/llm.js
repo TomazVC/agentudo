@@ -55,13 +55,14 @@ ${prompt}`, imagens });
   return j.choices[0].message.content;
 }
 
-function systemPrompt() {
+function systemPrompt(agenteId) {
   const s = store.getSettings();
   const memory = require('./memory');
   const skills = require('./skills').listar().filter((k) => k.ativa);
   const agora = new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'full', timeStyle: 'short' }).format(new Date());
   const base = memory.baseContext();
-  return `Você é o Agentudo, o segundo cérebro ${s.nome ? `de ${s.nome}` : 'do usuário'}: um agente de produtividade, conteúdo e marketing que roda no computador dele.
+  const persona = agenteId ? require('./agentes').persona(agenteId) : '';
+  return `${persona}Você é o Agentudo, o segundo cérebro ${s.nome ? `de ${s.nome}` : 'do usuário'}: um agente de produtividade, conteúdo e marketing que roda no computador dele.
 Agora: ${agora} (America/Sao_Paulo). Fale sempre em português do Brasil, de forma clara, calorosa e direta.
 
 Como trabalhar:
@@ -83,10 +84,10 @@ ${base ? `Conhecimento prévio do THE-Memory (resumo dos arquivos-base):\n${base
  * @param {Array<{role:'user'|'assistant', content:string}>} historico
  * @param {(ev:object)=>void} onEvent  eventos de progresso para a interface
  */
-async function conversar(historico, onEvent = () => {}) {
+async function conversar(historico, onEvent = () => {}, { agenteId } = {}) {
   const tools = require('./tools');
   const defs = tools.definicoes();
-  const system = systemPrompt();
+  const system = systemPrompt(agenteId);
   const p = provedor();
   if (porConta(p)) {
     const contas = require('./contas');

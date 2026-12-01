@@ -119,10 +119,73 @@ async function instalar(id, onProgress = () => {}) {
   }
   onProgress(100);
   if (!n) { fs.rmSync(destino, { recursive: true, force: true }); throw new Error('Nenhuma SKILL.md encontrada nesse repositório.'); }
-  return { instaladas: n, pacote: id };
+  const out = { instaladas: n, pacote: id };
+  // Configuração "Ao instalar, salvar também em ~/.claude/skills" (nunca substitui pastas que já existem).
+  if (store.getSettings().skills?.copiarParaClaude) {
+    try { out.copia = salvarNoComputador({ pacote: id }); } catch (e) { out.copiaErro = e.message; }
+  }
+  return out;
 }
 
 function desinstalar(id) { fs.rmSync(path.join(INSTALADAS, id), { recursive: true, force: true }); return { ok: true }; }
+
+// Pastas (diretas ou em subpastas) que contêm SKILL.md.
+function pastasComSkill(base, prof = 0, out = []) {
+  if (!fs.existsSync(base) || prof > 4) return out;
+  if (fs.existsSync(path.join(base, 'SKILL.md'))) { out.push(base); return out; }
+  for (const d of fs.readdirSync(base, { withFileTypes: true })) if (d.isDirectory()) pastasComSkill(path.join(base, d.name), prof + 1, out);
+  return out;
+}
+
+// Cópia recursiva feita à mão (em vez de fs.cpSync) porque as skills embutidas ficam dentro do
+// app.asar no app empacotado, e só readdir/readFile/writeFile são garantidos lá. Links são ignorados.
+function copiarPasta(orig, alvo) {
+  fs.mkdirSync(alvo, { recursive: true });
+  for (const d of fs.readdirSync(orig, { withFileTypes: true })) {
+    const de = path.join(orig, d.name); const para = path.join(alvo, d.name);
+    if (d.isDirectory()) copiarPasta(de, para);
+    else if (d.isFile()) fs.writeFileSync(para, fs.readFileSync(de), { flag: 'wx' });
+  }
+}
+
+const dentro = (filho, pai) => { const r = path.relative(pai, filho); return r === '' || (!r.startsWith('..') && !path.isAbsolute(r)); };
+
+// Copia uma skill (nome) ou um pacote instalado inteiro (pacote) para uma pasta do computador.
+// Padrão: ~/.claude/skills, onde o Claude Code e o Claude Desktop encontram as skills.
+// Pastas que já existem no destino não são tocadas, a menos que substituir = true.
+function salvarNoComputador({ nome, pacote, destino, substituir = false } = {}) {
+  const alvoBase = path.resolve(destino || CLAUDE);
+  let origens;
+  if (pacote) {
+    if (/[\\/]|\.\./.test(pacote)) throw new Error('Pacote inválido.');
+    const base = path.join(INSTALADAS, pacote);
+    if (!fs.existsSync(base)) throw new Error(`O pacote "${pacote}" não está instalado.`);
+    origens = pastasComSkill(base);
+  } else if (nome) {
+    const s = listar().find((x) => x.nome === nome);
+    if (!s) throw new Error(`Skill "${nome}" não encontrada.`);
+    if (s.origem === 'claude') throw new Error(`A skill "${nome}" já está em ~/.claude/skills.`);
+    origens = [path.dirname(s.arquivo)];
+  } else throw new Error('Informe a skill ou o pacote.');
+  if (!origens.length) throw new Error('Nenhuma SKILL.md encontrada para copiar.');
+  fs.mkdirSync(alvoBase, { recursive: true });
+  const copiadas = []; const existentes = []; const ignoradas = [];
+  const vistos = new Set();
+  for (const orig of origens) {
+    const nomePasta = path.basename(orig);
+    if (vistos.has(nomePasta)) { ignoradas.push(nomePasta); continue; }
+    vistos.add(nomePasta);
+    const alvo = path.join(alvoBase, nomePasta);
+    if (dentro(alvo, orig) || dentro(orig, alvo)) { ignoradas.push(nomePasta); continue; } // mesma pasta ou uma dentro da outra
+    if (fs.existsSync(alvo)) {
+      if (!substituir) { existentes.push(nomePasta); continue; }
+      fs.rmSync(alvo, { recursive: true, force: true });
+    }
+    copiarPasta(orig, alvo);
+    copiadas.push(nomePasta);
+  }
+  return { destino: alvoBase, copiadas, existentes, ignoradas };
+}
 
 async function instalarDeUrl(repoUrl) {
   const m = String(repoUrl).match(/github\.com\/([^/]+)\/([^/#?]+)/);
@@ -143,4 +206,4 @@ function catalogoCompleto() {
   return [...catalogo(), ...extras];
 }
 
-module.exports = { listar, ler, alternar, catalogo: catalogoCompleto, instalar, desinstalar, instalarDeUrl, parseFrontmatter };
+module.exports = { listar, ler, alternar, catalogo: catalogoCompleto, instalar, desinstalar, instalarDeUrl, salvarNoComputador, parseFrontmatter, PASTA_CLAUDE: CLAUDE };

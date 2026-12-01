@@ -1,99 +1,169 @@
-import { h, icone, api, on, md, toast, fmtData, select, tentar } from '../lib.js';
+import { h, icone, api, on, md, toast, select, tentar, modal } from '../lib.js';
 
 const NOMES = {
   buscar_memoria: 'buscando na memória', ler_nota: 'lendo nota', listar_notas: 'listando notas', salvar_nota: 'salvando nota', registrar_checkpoint: 'registrando checkpoint',
-  usar_skill: 'carregando skill', listar_calendario: 'lendo calendário', adicionar_ao_calendario: 'adicionando ao calendário', atualizar_item_calendario: 'atualizando calendário', remover_item_calendario: 'removendo item',
+  usar_skill: 'carregando skill', listar_calendario: 'lendo calendário', adicionar_ao_calendario: 'adicionando ao calendário', atualizar_item_calendario: 'atualizando calendário', remover_item_calendario: 'removendo item', listar_calendarios_editoriais: 'lendo calendários',
   listar_eventos_agenda: 'lendo agenda', criar_evento_agenda: 'criando evento', listar_emails: 'lendo e-mails', enviar_email: 'enviando e-mail', listar_chats_teams: 'lendo Teams',
-  listar_reunioes: 'listando reuniões', ler_reuniao: 'lendo reunião', buscar_drive: 'buscando no Drive', desempenho_semana: 'analisando desempenho', listar_referencias: 'lendo referências',
-  ler_documento: 'lendo documento', salvar_documento: 'salvando documento', consultar_granola: 'consultando o Granola',
-  aplicar_preset_video: 'editando vídeo', aplicar_preset_imagem: 'editando imagem', gerar_voz: 'gerando voz', transcrever: 'transcrevendo', publicar: 'publicando', enviar_notificacao: 'notificando',
+  listar_reunioes: 'listando reuniões', ler_reuniao: 'lendo reunião', consultar_granola: 'consultando o Granola', buscar_drive: 'buscando no Drive', desempenho_semana: 'analisando desempenho', listar_referencias: 'lendo referências',
+  ler_documento: 'lendo documento', salvar_documento: 'salvando documento', ver_imagem: 'olhando imagem',
+  aplicar_preset_video: 'editando vídeo', aplicar_preset_imagem: 'editando imagem', gerar_voz: 'gerando voz', transcrever: 'transcrevendo', publicar: 'publicando', listar_perfis_publicacao: 'lendo perfis', enviar_notificacao: 'notificando',
 };
 
-const SUGESTOES = [
-  'O que eu decidi recentemente sobre o THE Governance?',
-  'Monte meu calendário editorial da próxima semana',
-  'Quais conteúdos mais performaram esta semana e por quê?',
-  'Escreva um roteiro de Reels com gancho forte sobre produtividade',
-  'Resuma minhas reuniões recentes e liste pendências',
-  'Humanize este texto: ',
-];
+const MAX_ANEXOS = 30;
+const EXT = {
+  imagem: ['jpg', 'jpeg', 'png', 'webp', 'gif', 'heic'],
+  video: ['mp4', 'mov', 'm4v', 'webm', 'mkv', 'avi'],
+  documento: ['docx', 'pdf', 'md', 'txt', 'csv', 'json', 'html'],
+};
+const tipoDe = (f) => { const e = f.split('.').pop().toLowerCase(); return Object.keys(EXT).find((k) => EXT[k].includes(e)) || 'documento'; };
+const nomeDe = (f) => f.split(/[\\/]/).pop();
+const urlArquivo = (f) => `file:///${f.replace(/\\/g, '/').replace(/^\/+/, '')}`.replace(/#/g, '%23');
 
-export default async function chat(main, { params }) {
-  let conversaId = null;
+// Rascunho: o que foi escrito e anexado e ainda não foi enviado sobrevive a trocar de tela.
+const CHAVE = 'agentudo.chat.rascunho';
+const lerRascunho = () => { try { return JSON.parse(localStorage.getItem(CHAVE) || 'null') || {}; } catch { return {}; } };
+const salvarRascunho = (r) => { try { localStorage.setItem(CHAVE, JSON.stringify(r)); } catch {} };
+
+export default async function chat(main, { params, ir }) {
+  const cfg = await api('config.get');
+  const agentes = await api('agentes.listar').catch(() => []);
+  const rasc = lerRascunho();
+  let conversaId = rasc.conversaId || null;
+  let agenteId = params?.agente ?? rasc.agenteId ?? null;
+  let anexos = Array.isArray(rasc.anexos) ? rasc.anexos.slice(0, MAX_ANEXOS) : [];
   let enviando = false;
+  let ladoAberto = true;
+  try { ladoAberto = localStorage.getItem('agentudo.chat.lado') !== '0'; } catch {}
+
+  // ---------- estrutura ----------
   const lado = h('div', { class: 'chat-side' });
   const msgsIn = h('div', { class: 'msgs-in' });
   const msgs = h('div', { class: 'msgs' }, msgsIn);
-  const ta = h('textarea', { rows: 1, placeholder: 'Escreva para o Agentudo…  (Enter envia · Shift+Enter quebra linha)' });
-  const btn = h('button', { class: 'btn pri', onclick: () => enviar() }, 'Enviar');
+  const ta = h('textarea', { rows: 1, placeholder: 'Escreva sua mensagem…' });
+  const enviarBtn = h('button', { class: 'enviar-btn', title: 'Enviar (Enter)', onclick: () => enviar() },
+    h('span', { html: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6"/></svg>' }));
 
-  // Qual IA responde (muda a mesma opção de Configurações > Inteligência).
-  const cfg = await api('config.get');
-  const IAS = [['claude-conta', 'Claude (conta)'], ['chatgpt-conta', 'ChatGPT (conta)'], ['claude', 'Claude (chave de API)'], ['openai', 'ChatGPT (chave de API)']];
-  const ia = select(IAS, cfg.provider, { class: 'ia-select', title: 'Qual IA responde', onchange: async (e) => { await tentar(() => api('config.set', { provider: e.target.value })); toast(`Agora quem responde é: ${IAS.find(([k]) => k === e.target.value)[1]}`); } });
+  const IAS = [['claude-conta', 'Claude (conta)'], ['chatgpt-conta', 'ChatGPT (conta)'], ['claude', 'Claude (chave)'], ['openai', 'ChatGPT (chave)']];
+  const ia = select(IAS, cfg.provider, { class: 'ia-select', title: 'Qual IA responde', onchange: async (e) => { await tentar(() => api('config.set', { provider: e.target.value })); toast(`Respondendo com ${IAS.find(([k]) => k === e.target.value)[1]}`); } });
 
-  // Documentos anexados (o agente lê com ler_documento e salva versões novas com salvar_documento).
-  let anexos = [];
+  const quem = select([['', 'Agentudo'], ...agentes.map((a) => [a.id, `${a.nome} · ${a.cargo}`])], agenteId || '', {
+    class: 'quem-select', title: 'Com quem você está falando',
+    onchange: (e) => { agenteId = e.target.value || null; conversaId = null; guardar(); vazio(); desenharLado(); },
+  });
+
   const chips = h('div', { class: 'anexos' });
-  const desenharAnexos = () => {
-    chips.innerHTML = '';
-    for (const f of anexos) chips.append(h('span', { class: 'anexo' }, icone('nota', 14), f.split(/[\\/]/).pop(), h('button', { class: 'btn ghost sm', title: 'Remover', onclick: () => { anexos = anexos.filter((x) => x !== f); desenharAnexos(); } }, '×')));
-    chips.style.display = anexos.length ? 'flex' : 'none';
-  };
-  const btnAnexar = h('button', { class: 'btn ghost sm', title: 'Anexar documentos para o agente ler ou editar (Word, PDF, Markdown, texto, CSV)', onclick: async () => {
-    const fs = await api('sistema.escolherArquivo', [{ name: 'Documentos', extensions: ['docx', 'pdf', 'md', 'txt', 'csv', 'json', 'html'] }], true);
-    if (fs?.length) { anexos = [...new Set([...anexos, ...fs])]; desenharAnexos(); ta.focus(); }
-  } }, icone('nota', 15), ' Anexar documento');
+  const btnMais = h('button', { class: 'cbtn', title: 'Anexar arquivos ou abrir o Estúdio', onclick: (e) => abrirMenuMais(e) }, h('span', { html: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>' }));
+  const btnVoz = h('button', { class: 'cbtn', title: 'Falar em vez de digitar', onclick: () => (gravador ? pararGravacao() : gravar()) }, icone('voz', 17));
+  const caixa = h('div', { class: 'composer-card' }, chips, ta,
+    h('div', { class: 'composer-rodape' }, h('div', { class: 'row', style: { gap: '4px' } }, btnMais, btnVoz), h('div', { class: 'row', style: { gap: '8px' } }, ia, enviarBtn)));
 
-  // Mensagem de voz: grava no microfone, transcreve e coloca o texto na caixa para você revisar e enviar.
+  const toggleLado = h('button', { class: 'cbtn', title: 'Mostrar ou esconder as conversas', onclick: () => { ladoAberto = !ladoAberto; try { localStorage.setItem('agentudo.chat.lado', ladoAberto ? '1' : '0'); } catch {} raiz.classList.toggle('sem-lado', !ladoAberto); } },
+    h('span', { html: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3.5" y="4.5" width="17" height="15" rx="3"/><path d="M9 4.5v15"/></svg>' }));
+  const topo = h('div', { class: 'chat-topo' }, toggleLado, h('span', { class: 'small muted' }, 'Falando com'), quem);
+  const raiz = h('div', { class: `chat chat2 ${ladoAberto ? '' : 'sem-lado'}` }, lado, h('div', { class: 'chat-main' }, topo, msgs, h('div', { class: 'composer' }, caixa)));
+  main.append(raiz);
+
+  const guardar = () => salvarRascunho({ texto: ta.value, anexos, agenteId, conversaId });
+  const ajustar = () => { ta.style.height = 'auto'; ta.style.height = Math.min(240, ta.scrollHeight) + 'px'; };
+  ta.addEventListener('input', () => { ajustar(); guardar(); });
+  ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); enviar(); } });
+  // arrastar arquivos para a caixa
+  caixa.addEventListener('dragover', (e) => { e.preventDefault(); caixa.classList.add('arrastando'); });
+  caixa.addEventListener('dragleave', () => caixa.classList.remove('arrastando'));
+  caixa.addEventListener('drop', (e) => {
+    e.preventDefault(); caixa.classList.remove('arrastando');
+    adicionarAnexos([...e.dataTransfer.files].map((f) => window.agentudo.caminhoDoArquivo(f)).filter(Boolean));
+  });
+
+  // ---------- anexos ----------
+  function adicionarAnexos(lista) {
+    const antes = anexos.length;
+    anexos = [...new Set([...anexos, ...lista])];
+    if (anexos.length > MAX_ANEXOS) { anexos = anexos.slice(0, MAX_ANEXOS); toast(`Limite de ${MAX_ANEXOS} arquivos por mensagem.`, 'err'); }
+    if (anexos.length !== antes) { desenharAnexos(); guardar(); ta.focus(); }
+  }
+  function desenharAnexos() {
+    chips.innerHTML = '';
+    for (const f of anexos) {
+      const t = tipoDe(f);
+      const prev = t === 'imagem' ? h('img', { src: urlArquivo(f), alt: '' }) : h('div', { class: 'anexo-ic' }, icone(t === 'video' ? 'filme' : 'nota', 18));
+      chips.append(h('div', { class: 'anexo2', title: f }, prev, h('div', { class: 'anexo-nome' }, nomeDe(f)),
+        h('button', { class: 'anexo-x', title: 'Remover', onclick: () => { anexos = anexos.filter((x) => x !== f); desenharAnexos(); guardar(); } }, '×')));
+    }
+    if (anexos.length) chips.append(h('div', { class: 'small muted', style: { alignSelf: 'center' } }, `${anexos.length}/${MAX_ANEXOS}`));
+    chips.style.display = anexos.length ? 'flex' : 'none';
+  }
+  async function escolherArquivos() {
+    const fs = await api('sistema.escolherArquivo', [
+      { name: 'Arquivos (documentos, fotos e vídeos)', extensions: [...EXT.documento, ...EXT.imagem, ...EXT.video] },
+      { name: 'Documentos', extensions: EXT.documento }, { name: 'Fotos', extensions: EXT.imagem }, { name: 'Vídeos', extensions: EXT.video },
+    ], true);
+    if (fs?.length) adicionarAnexos(fs);
+  }
+
+  function abrirMenuMais(e) {
+    document.querySelector('.menu-mais')?.remove();
+    const r = e.currentTarget.getBoundingClientRect();
+    const menu = h('div', { class: 'menu-mais', style: { left: `${r.left}px`, bottom: `${window.innerHeight - r.top + 8}px` } },
+      h('button', { onclick: () => { fechar(); escolherArquivos(); } }, icone('nota', 16), h('span', {}, 'Anexar arquivos'), h('small', {}, 'documentos, fotos e vídeos (até 30)')),
+      h('button', { onclick: () => { fechar(); abrirEstudio(); } }, icone('estudio', 16), h('span', {}, 'Abrir o Estúdio'), h('small', {}, 'editar vídeo, imagem e transcrever')),
+      h('button', { onclick: () => { fechar(); ir('referencias'); } }, icone('referencias', 16), h('span', {}, 'Estudar uma referência'), h('small', {}, 'assistir e aprender com um vídeo')));
+    const fechar = () => { menu.remove(); document.removeEventListener('mousedown', fora); };
+    const fora = (ev) => { if (!menu.contains(ev.target)) fechar(); };
+    setTimeout(() => document.addEventListener('mousedown', fora), 0);
+    document.body.append(menu);
+  }
+
+  async function abrirEstudio() {
+    const area = h('div', { class: 'estudio-modal' });
+    modal((f) => [h('div', { class: 'row between' }, h('h2', { style: { margin: 0 } }, 'Estúdio'), h('button', { class: 'btn sm', onclick: f }, 'Fechar')), area], { largo: true });
+    try { const { default: estudio } = await import('./estudio.js'); await estudio(area, { ir, params: {} }); area.querySelector('.page-head')?.remove(); } catch (er) { area.append(h('p', { class: 'muted' }, er.message)); }
+  }
+
+  // ---------- voz: falar em vez de digitar ----------
   let gravador = null; let pedacos = [];
-  const btnVoz = h('button', { class: 'btn ghost sm', title: 'Gravar mensagem de voz', onclick: () => (gravador ? pararGravacao() : gravar()) }, icone('voz', 15), ' Gravar voz');
   async function gravar() {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       pedacos = [];
       gravador = new MediaRecorder(stream, { mimeType: MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : 'audio/webm' });
-      gravador.ondataavailable = (e) => { if (e.data.size) pedacos.push(e.data); };
+      gravador.ondataavailable = (ev) => { if (ev.data.size) pedacos.push(ev.data); };
       gravador.onstop = async () => {
         stream.getTracks().forEach((t) => t.stop());
         const blob = new Blob(pedacos, { type: gravador.mimeType });
         gravador = null;
-        btnVoz.classList.remove('gravando'); btnVoz.lastChild.textContent = ' Transcrevendo…'; btnVoz.disabled = true;
+        btnVoz.classList.remove('gravando'); btnVoz.classList.add('ocupado'); btnVoz.disabled = true;
+        ta.placeholder = 'Transcrevendo…';
         try {
           const r = await api('chat.transcreverVoz', new Uint8Array(await blob.arrayBuffer()), blob.type);
           ta.value = (ta.value ? `${ta.value.trim()} ` : '') + r.texto;
-          ta.dispatchEvent(new Event('input')); ta.focus();
-          toast('Áudio transcrito: revise e aperte Enter para enviar.');
-        } catch (e) { toast(e.message, 'err'); }
-        finally { btnVoz.disabled = false; btnVoz.lastChild.textContent = ' Gravar voz'; }
+          ajustar(); guardar(); ta.focus();
+        } catch (er) { toast(er.message, 'err'); }
+        finally { btnVoz.disabled = false; btnVoz.classList.remove('ocupado'); ta.placeholder = 'Escreva sua mensagem…'; }
       };
       gravador.start();
-      btnVoz.classList.add('gravando'); btnVoz.lastChild.textContent = ' Parar e transcrever';
-    } catch (e) { gravador = null; toast(`Não consegui usar o microfone: ${e.message}`, 'err'); }
+      btnVoz.classList.add('gravando'); btnVoz.title = 'Parar e transformar em texto';
+      ta.placeholder = 'Ouvindo… clique no microfone de novo para terminar.';
+    } catch (er) { gravador = null; toast(`Não consegui usar o microfone: ${er.message}`, 'err'); }
   }
-  function pararGravacao() { try { gravador?.stop(); } catch {} }
+  function pararGravacao() { try { gravador?.stop(); } catch {} btnVoz.title = 'Falar em vez de digitar'; }
 
-  const barra = h('div', { class: 'composer-barra' }, h('span', { class: 'small muted' }, 'IA:'), ia, btnAnexar, btnVoz);
-  main.append(h('div', { class: 'chat' }, lado, h('div', { class: 'chat-main' }, msgs, h('div', { class: 'composer' }, h('div', { class: 'composer-box' }, barra, chips, h('div', { class: 'composer-in' }, ta, btn))))));
-  desenharAnexos();
-
-  ta.addEventListener('input', () => { ta.style.height = 'auto'; ta.style.height = Math.min(220, ta.scrollHeight) + 'px'; });
-  ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); enviar(); } });
-
+  // ---------- conversas ----------
   async function desenharLado() {
     const lista = await api('chat.lista');
     lado.innerHTML = '';
-    lado.append(h('button', { class: 'btn pri', style: { width: '100%', marginBottom: '12px' }, onclick: () => { conversaId = null; vazio(); desenharLado(); } }, '+ Nova conversa'));
+    lado.append(h('button', { class: 'btn pri', style: { width: '100%', marginBottom: '12px' }, onclick: () => { conversaId = null; guardar(); vazio(); desenharLado(); } }, '+ Nova conversa'));
+    const nomeAg = (id) => agentes.find((a) => a.id === id)?.nome;
     for (const c of lista) {
       lado.append(h('div', { class: `nav ${c.id === conversaId ? 'on' : ''}`, style: { justifyContent: 'space-between' }, onclick: () => abrir(c.id) },
-        h('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, c.titulo),
-        h('button', { class: 'btn ghost sm', title: 'Apagar', onclick: async (e) => { e.stopPropagation(); await api('chat.apagar', c.id); if (c.id === conversaId) { conversaId = null; vazio(); } desenharLado(); } }, '×')));
+        h('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, c.agenteId && nomeAg(c.agenteId) ? `${nomeAg(c.agenteId)}: ${c.titulo}` : c.titulo),
+        h('button', { class: 'btn ghost sm', title: 'Apagar', onclick: async (ev) => { ev.stopPropagation(); await api('chat.apagar', c.id); if (c.id === conversaId) { conversaId = null; guardar(); vazio(); } desenharLado(); } }, '×')));
     }
   }
 
   function bolha(role, conteudo) {
     const bd = h('div', { class: 'bd' }, role === 'assistant' ? md(conteudo) : h('div', { style: { whiteSpace: 'pre-wrap' } }, conteudo));
-    const m = h('div', { class: `msg ${role === 'assistant' ? 'ai' : 'user'}` }, h('div', { class: 'av' }, role === 'assistant' ? icone('memoria') : icone('pessoa')), bd);
+    const m = h('div', { class: `msg ${role === 'assistant' ? 'ai' : 'user'}` }, bd);
     msgsIn.append(m);
     msgs.scrollTop = msgs.scrollHeight;
     return bd;
@@ -101,32 +171,39 @@ export default async function chat(main, { params }) {
 
   function vazio() {
     msgsIn.innerHTML = '';
-    msgsIn.append(h('div', { class: 'empty', style: { paddingTop: '12vh' } },
-      h('div', { class: 'big' }, icone('memoria', 36)), h('h1', {}, 'Como posso ajudar?'),
-      h('p', { class: 'muted' }, 'Consulto sua memória, agenda, calendário editorial, métricas e skills para responder.'),
-      h('div', { class: 'sugs' }, SUGESTOES.map((s) => h('button', { class: 'sug', onclick: () => { ta.value = s; ta.focus(); if (!s.endsWith(': ')) enviar(); } }, s)))));
+    const ag = agentes.find((a) => a.id === agenteId);
+    msgsIn.append(h('div', { class: 'chat-vazio' }, h('h1', {}, ag ? `Como posso te ajudar? — ${ag.nome}` : 'Como posso te ajudar?')));
   }
 
   async function abrir(id) {
     const c = await api('chat.abrir', id);
     if (!c) return;
     conversaId = id;
+    agenteId = c.agenteId || null; quem.value = agenteId || '';
+    guardar();
     msgsIn.innerHTML = '';
-    for (const m of c.mensagens) bolha(m.role, m.content);
+    for (const m of c.mensagens) bolha(m.role, m.role === 'user' ? m.content.replace(/\n\nArquivos anexados[\s\S]*$/, '') : m.content);
     desenharLado();
   }
 
   async function enviar() {
     let texto = ta.value.trim();
     if ((!texto && !anexos.length) || enviando) return;
+    const mostrado = texto || '(arquivos anexados)';
     if (anexos.length) {
-      texto = `${texto || 'Leia os documentos anexados e me diga o que você vê.'}\n\nDocumentos anexados (leia com ler_documento; se eu pedir edição, salve a nova versão com salvar_documento e me diga onde ficou):\n${anexos.map((f) => `- ${f}`).join('\n')}`;
-      anexos = []; desenharAnexos();
+      const grupo = (t) => anexos.filter((f) => tipoDe(f) === t);
+      const partes = [];
+      if (grupo('documento').length) partes.push(`Documentos (leia com ler_documento; para editar, salve uma versão nova com salvar_documento e diga onde ficou):\n${grupo('documento').map((f) => `- ${f}`).join('\n')}`);
+      if (grupo('imagem').length) partes.push(`Fotos/imagens (olhe com ver_imagem; para editar use aplicar_preset_imagem):\n${grupo('imagem').map((f) => `- ${f}`).join('\n')}`);
+      if (grupo('video').length) partes.push(`Vídeos (edite com aplicar_preset_video; transcreva com transcrever):\n${grupo('video').map((f) => `- ${f}`).join('\n')}`);
+      texto = `${texto || 'Veja os arquivos anexados e me diga o que você vê.'}\n\nArquivos anexados (${anexos.length}):\n${partes.join('\n\n')}`;
     }
-    enviando = true; btn.disabled = true;
-    if (!conversaId && msgsIn.querySelector('.empty')) msgsIn.innerHTML = '';
-    ta.value = ''; ta.style.height = 'auto';
-    bolha('user', texto);
+    const nomesAnexos = anexos.map(nomeDe);
+    enviando = true; enviarBtn.disabled = true;
+    if (msgsIn.querySelector('.chat-vazio')) msgsIn.innerHTML = '';
+    ta.value = ''; ajustar(); anexos = []; desenharAnexos();
+    const ub = bolha('user', mostrado);
+    if (nomesAnexos.length) ub.append(h('div', { class: 'small muted', style: { marginTop: '6px' } }, `${nomesAnexos.length} arquivo(s): ${nomesAnexos.slice(0, 6).join(', ')}${nomesAnexos.length > 6 ? '…' : ''}`));
     const bd = bolha('assistant', '');
     const ferramentas = h('div');
     bd.innerHTML = ''; bd.append(ferramentas, h('div', { class: 'typing' }, h('i'), h('i'), h('i')));
@@ -136,27 +213,35 @@ export default async function chat(main, { params }) {
       msgs.scrollTop = msgs.scrollHeight;
     });
     try {
-      const r = await api('chat.enviar', conversaId, texto);
+      const r = await api('chat.enviar', conversaId, texto, { agenteId });
       conversaId = r.id;
+      salvarRascunho({ texto: '', anexos: [], agenteId, conversaId });
       bd.innerHTML = '';
       if (ferramentas.childNodes.length) bd.append(ferramentas);
       bd.append(md(r.resposta));
-      bd.append(h('div', { class: 'row', style: { marginTop: '6px' } },
+      bd.append(h('div', { class: 'row msg-acoes' },
         h('button', { class: 'btn ghost sm', onclick: () => { navigator.clipboard.writeText(r.resposta); toast('Copiado'); } }, 'Copiar'),
-        h('button', { class: 'btn ghost sm', onclick: async () => { try { const n = await api('memoria.salvar', { titulo: texto.slice(0, 70), conteudo: r.resposta, pasta: 'Notas', tags: ['conversa'] }); toast(`Salvo em ${n.caminho}`); } catch (e) { toast(e.message, 'err'); } } }, 'Salvar na memória')));
+        h('button', { class: 'btn ghost sm', onclick: async () => { try { const n = await api('memoria.salvar', { titulo: mostrado.slice(0, 70), conteudo: r.resposta, pasta: 'Notas', tags: ['conversa'] }); toast(`Salvo em ${n.caminho}`); } catch (er) { toast(er.message, 'err'); } } }, 'Salvar na memória')));
       desenharLado();
-    } catch (e) {
+    } catch (er) {
       bd.innerHTML = '';
-      bd.append(h('div', { class: 'card flat', style: { borderColor: 'var(--err)' } }, h('strong', {}, 'Não consegui responder. '), e.message));
+      bd.append(h('div', { class: 'card flat', style: { borderColor: 'var(--err)' } }, h('strong', {}, 'Não consegui responder. '), er.message));
     } finally {
-      off(); enviando = false; btn.disabled = false; msgs.scrollTop = msgs.scrollHeight; ta.focus();
+      off(); enviando = false; enviarBtn.disabled = false; msgs.scrollTop = msgs.scrollHeight; ta.focus();
     }
   }
 
-  vazio();
+  // ---------- início ----------
+  if (params?.agente !== undefined) { conversaId = null; vazio(); }
+  else if (conversaId) await abrir(conversaId).catch(() => { conversaId = null; vazio(); });
+  else vazio();
   await desenharLado();
+  ta.value = rasc.texto || '';
+  desenharAnexos();
   if (params?.texto) { ta.value = params.texto; enviar(); }
-  else if (params?.rascunho) { ta.value = params.rascunho; ta.focus(); }
-  void fmtData;
-}
+  else if (params?.rascunho) { ta.value = params.rascunho; guardar(); }
+  ajustar(); ta.focus();
 
+  // ao sair da tela, guarda o rascunho e para a gravação
+  return () => { guardar(); pararGravacao(); document.querySelector('.menu-mais')?.remove(); };
+}

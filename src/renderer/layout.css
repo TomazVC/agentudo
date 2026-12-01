@@ -1,0 +1,38 @@
+/* Ajustes de layout: fonte 1px menor, barra lateral compacta sem rolagem e modo recolhido.
+   Carregado depois de styles.css para sobrescrever os valores de lá. */
+
+/* Fonte base e títulos: 1px a menos que em styles.css */
+body { font-size: 14px; }
+h1 { font-size: 25px; }
+h2 { font-size: 17px; }
+h3 { font-size: 14px; }
+.pagina-cal .page-head h1 { font-size: 21px; }
+.page-head { margin-bottom: 20px; }
+
+/* Grade principal: largura da barra lateral com transição suave */
+.app { grid-template-columns: 232px minmax(0, 1fr); transition: grid-template-columns .2s ease; }
+body.menu-recolhido .app { grid-template-columns: 64px minmax(0, 1fr); }
+
+/* Barra lateral compacta: cabe em 620px de altura, nunca rola */
+.side { padding: 14px 10px 10px; gap: 1px; overflow: hidden; min-width: 0; }
+.brand { padding: 2px 4px 12px 6px; font-size: 19px; gap: 10px; min-width: 0; flex: none; }
+.brand .logo { width: 32px; height: 32px; flex: none; }
+.brand-nome { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.side-recolher { flex: none; display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 9px; background: none; color: var(--soft); cursor: pointer; }
+.side-recolher:hover { background: var(--surface-2); color: var(--text); }
+.nav-sec { font-size: 10.5px; padding: 8px 12px 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: none; }
+.nav { font-size: 14px; padding: 4px 10px; gap: 10px; flex: none; min-width: 0; white-space: nowrap; overflow: hidden; }
+.nav .ic { flex: none; }
+.nav-txt { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.side-rodape { display: none; }
+
+/* Modo recolhido: só ícones, nome da tela no title */
+body.menu-recolhido .side { padding: 14px 8px 10px; }
+body.menu-recolhido .brand { flex-direction: column; gap: 6px; padding: 2px 0 10px; }
+body.menu-recolhido .brand-nome { display: none; }
+body.menu-recolhido .nav-sec { height: 1px; padding: 0; margin: 7px 10px; background: var(--line); }
+body.menu-recolhido .nav-sec span { display: none; }
+body.menu-recolhido .nav { justify-content: center; padding: 6px 0; }
+body.menu-recolhido .nav-txt { display: none; }
+
+@media (prefers-reduced-motion: reduce) { .app { transition: none; } }

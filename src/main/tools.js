@@ -30,6 +30,7 @@ const DEFS = [
   { name: 'listar_emails', description: 'Lista e-mails recentes do Gmail ou Outlook.', parameters: S({ origem: str('gmail|outlook'), consulta: str('consulta do Gmail, ex.: is:unread newer_than:1d'), max: numero('quantidade') }) },
   { name: 'enviar_email', description: 'Envia e-mail pelo Gmail ou Outlook (pede confirmação).', parameters: S({ origem: str('gmail|outlook'), para: str('destinatários'), assunto: str('assunto'), corpo: str('texto') }, ['para', 'assunto', 'corpo']) },
   { name: 'listar_chats_teams', description: 'Lista conversas recentes do Microsoft Teams.', parameters: S({}) },
+  { name: 'ver_imagem', description: 'Olha uma imagem do computador (foto, print, criativo, thumbnail) e responde a pergunta sobre ela. Use para imagens anexadas pelo usuário.', parameters: S({ caminho: str('caminho completo da imagem'), pergunta: str('o que você quer saber ou avaliar na imagem') }, ['caminho']) },
   { name: 'ler_documento', description: 'Lê um documento do computador (Word .docx, PDF, Markdown, texto, CSV, JSON, HTML) e devolve o texto. Use para documentos anexados pelo usuário.', parameters: S({ caminho: str('caminho completo do arquivo') }, ['caminho']) },
   { name: 'salvar_documento', description: 'Salva a versão editada de um documento como arquivo NOVO (nunca sobrescreve o original). Escreva o conteúdo em Markdown; em .docx títulos, listas, negrito e itálico viram formatação do Word. formato: docx, md, txt, html, csv ou json (padrão: o do original). PDF vira .docx.', parameters: S({ conteudo: str('conteúdo completo da nova versão'), original: str('caminho do documento original (opcional)'), nome: str('nome do arquivo novo, sem extensão (opcional)'), formato: str('docx | md | txt | html | csv | json') }, ['conteudo']) },
   { name: 'listar_reunioes', description: 'Lista reuniões: do Granola (conta conectada; ou cache local antigo) e as já organizadas no THE-Memory.', parameters: S({ limite: numero('quantidade'), dias: numero('quantos dias para trás (padrão 14)') }) },
@@ -90,6 +91,11 @@ async function executar(nome, a = {}) {
         return (a.origem === 'outlook' ? require('./integrations/microsoft') : require('./integrations/google')).sendEmail(a);
       }
       case 'listar_chats_teams': return { chats: await require('./integrations/microsoft').listChats() };
+      case 'ver_imagem': {
+        const sharp = require('sharp');
+        const b64 = (await sharp(a.caminho).rotate().resize(1568, 1568, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 85 }).toBuffer()).toString('base64');
+        return { resposta: await require('./llm').completar({ prompt: a.pergunta || 'Descreva esta imagem em detalhes úteis para criação de conteúdo.', imagens: [b64] }) };
+      }
       case 'ler_documento': return require('./documentos').ler(a.caminho);
       case 'salvar_documento': return require('./documentos').salvar(a);
       case 'listar_reunioes': {

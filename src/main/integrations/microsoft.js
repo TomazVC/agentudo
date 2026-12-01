@@ -59,15 +59,27 @@ async function token() {
   let t = store.getSecret('msTokens', true);
   if (!t) throw new Error('Microsoft 365 não conectado. Vá em Conexões.');
   if (Date.now() > t.obtido_em + (t.expires_in - 120) * 1000) {
-    const c = cfg();
-    t = await oauth.refresh({ tokenUrl: c.tokenUrl, clientId: c.clientId, refreshToken: t.refresh_token, scopes: SCOPES });
-    store.setSecret('msTokens', t);
+    t = await oauth.renovarSeguro('microsoft', async () => {
+      const atual = store.getSecret('msTokens', true); // pode já ter sido renovado por outra chamada
+      if (atual && Date.now() < atual.obtido_em + (atual.expires_in - 120) * 1000) return atual;
+      const c = cfg();
+      const novo = await oauth.refresh({ tokenUrl: c.tokenUrl, clientId: c.clientId, refreshToken: atual.refresh_token, scopes: SCOPES });
+      store.setSecret('msTokens', novo);
+      return novo;
+    });
   }
   return t.access_token;
 }
 
-async function graph(p, opts = {}) {
+async function graph(p, opts = {}, tentativa = 0) {
   const r = await fetch(`https://graph.microsoft.com/v1.0${p}`, { ...opts, headers: { Authorization: `Bearer ${await token()}`, 'Content-Type': 'application/json', Prefer: 'outlook.timezone="America/Sao_Paulo"', ...(opts.headers || {}) } });
+  if (r.status === 401 && tentativa === 0) {
+    // token recusado antes da hora: força renovar uma vez e tenta de novo
+    const t = store.getSecret('msTokens', true);
+    if (t) store.setSecret('msTokens', { ...t, obtido_em: 0 });
+    oauth.registrar('microsoft', `401 em ${p.split('?')[0]}; renovando`);
+    return graph(p, opts, 1);
+  }
   if (r.status === 202 || r.status === 204) return {};
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(`Microsoft: ${traduzirErro(String(j.error?.message || j.error?.code || r.status))}`);

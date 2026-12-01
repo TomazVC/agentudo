@@ -1,0 +1,53 @@
+/* Conversar no estilo do Claude: coluna central, mensagens limpas e caixa de texto com barra embaixo. */
+.chat.chat2 { grid-template-columns: 250px 1fr; transition: grid-template-columns .2s ease; }
+.chat.chat2.sem-lado { grid-template-columns: 0 1fr; }
+.chat.chat2.sem-lado .chat-side { padding: 0; border: 0; overflow: hidden; }
+.chat2 .chat-main { height: 100vh; }
+.chat-topo { display: flex; align-items: center; gap: 8px; padding: 10px 16px; border-bottom: 1px solid var(--line); flex: none; }
+.quem-select, .ia-select { width: auto; padding: 5px 28px 5px 10px; font-size: 13px; border-radius: 10px; background-color: transparent; }
+.ia-select { border-color: transparent; color: var(--muted); }
+.ia-select:hover { border-color: var(--line); }
+
+.chat2 .msgs-in { max-width: 740px; gap: 22px; }
+.chat2 .msg { display: block; }
+.chat2 .msg.user { display: flex; justify-content: flex-end; }
+.chat2 .msg.user .bd { max-width: 85%; background: var(--surface-2); border: 0; border-radius: 18px; padding: 10px 16px; }
+.chat2 .msg.ai .bd { line-height: 1.65; }
+.chat2 .msg-acoes { margin-top: 6px; gap: 2px; opacity: .65; }
+.chat2 .msg-acoes:hover { opacity: 1; }
+.chat-vazio { min-height: 46vh; display: grid; place-items: end center; text-align: center; }
+.chat-vazio h1 { font-size: 26px; font-weight: 700; color: var(--text); margin: 0 0 8px; }
+
+.chat2 .composer { padding: 8px 24px 20px; }
+.composer-card { max-width: 740px; margin: 0 auto; background: var(--surface); border: 1px solid var(--line); border-radius: 22px; padding: 12px 12px 8px 16px; box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 6px; transition: border-color .15s; }
+.composer-card:focus-within { border-color: var(--soft); }
+.composer-card.arrastando { border-color: var(--accent); border-style: dashed; }
+.composer-card textarea { border: 0; box-shadow: none; padding: 4px 0; min-height: 26px; max-height: 240px; resize: none; background: transparent; }
+.composer-card textarea:focus { box-shadow: none; }
+.composer-rodape { display: flex; align-items: center; justify-content: space-between; }
+.cbtn { width: 34px; height: 34px; display: grid; place-items: center; border-radius: 10px; border: 1px solid var(--line); background: transparent; color: var(--muted); cursor: pointer; }
+.cbtn:hover { background: var(--surface-2); color: var(--text); }
+.cbtn.gravando { color: var(--err); border-color: var(--err); animation: pulso 1.2s ease-in-out infinite; }
+.cbtn.ocupado { opacity: .5; }
+@keyframes pulso { 50% { opacity: .55; } }
+.enviar-btn { width: 34px; height: 34px; border-radius: 10px; border: 0; display: grid; place-items: center; background: var(--accent); color: var(--accent-text); cursor: pointer; }
+.enviar-btn:disabled { opacity: .45; cursor: default; }
+
+.anexos { display: none; flex-wrap: wrap; gap: 8px; max-height: 168px; overflow-y: auto; padding-bottom: 2px; }
+.anexo2 { position: relative; width: 92px; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--surface-2); }
+.anexo2 img, .anexo2 .anexo-ic { width: 100%; height: 56px; object-fit: cover; display: grid; place-items: center; color: var(--muted); }
+.anexo-nome { font-size: 11px; padding: 3px 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.anexo-x { position: absolute; top: 3px; right: 3px; width: 20px; height: 20px; border-radius: 999px; border: 0; background: rgba(0,0,0,.55); color: #fff; cursor: pointer; line-height: 1; }
+
+.menu-mais { position: fixed; z-index: 60; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 6px; box-shadow: 0 14px 40px rgba(0,0,0,.18); display: flex; flex-direction: column; min-width: 250px; }
+.menu-mais button { display: grid; grid-template-columns: 22px 1fr; align-items: center; column-gap: 8px; text-align: left; padding: 8px 10px; border: 0; border-radius: 10px; background: none; cursor: pointer; color: var(--text); }
+.menu-mais button:hover { background: var(--surface-2); }
+.menu-mais button span { font-weight: 700; }
+.menu-mais button small { grid-column: 2; color: var(--muted); font-size: 12px; }
+.estudio-modal { margin-top: 12px; }
+
+/* Agentes */
+.agentes-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 14px; }
+.agente-card { display: flex; flex-direction: column; gap: 6px; }
+.agente-card .cargo { color: var(--muted); font-size: 13px; font-weight: 700; }
+.agente-ini { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; background: var(--surface-2); font-weight: 800; }

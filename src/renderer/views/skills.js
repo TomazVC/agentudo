@@ -7,7 +7,11 @@ export default async function skills(el, { ir }) {
   const tabs = h('div', { class: 'tabs' });
   const busca = h('input', { type: 'search', placeholder: 'Filtrar skills…', style: { maxWidth: '280px' } });
   const corpo = h('div');
-  el.append(pageHead('Skills', 'Habilidades que o Agentudo usa automaticamente quando a tarefa pede. Ative, desative ou instale novas do catálogo.', busca), h('div', { style: { marginBottom: '14px' } }, tabs), corpo);
+  const cfg = (await tentar(() => api('config.get'))) || {};
+  const copiarAuto = h('label', { class: 'rs-opcao', title: 'Copia cada pacote instalado para a pasta de skills do Claude Code e do Claude Desktop. Pastas que já existem lá não são substituídas.' },
+    sw(cfg.skills?.copiarParaClaude, async (v) => { const r = await tentar(() => api('config.set', { skills: { copiarParaClaude: v } })); if (r) toast(v ? 'Novas instalações também vão para ~/.claude/skills' : 'Novas instalações ficam só no Agentudo'); }),
+    h('span', { class: 'small' }, 'Ao instalar, salvar também em ~/.claude/skills'));
+  el.append(pageHead('Skills', 'Habilidades que o Agentudo usa automaticamente quando a tarefa pede. Ative, desative ou instale novas do catálogo.', copiarAuto, busca), h('div', { style: { marginBottom: '14px' } }, tabs), corpo);
   const desenharTabs = () => { tabs.innerHTML = ''; for (const [k, l] of [['minhas', 'Minhas skills'], ['catalogo', 'Catálogo (GitHub)']]) tabs.append(h('button', { class: `tab ${aba === k ? 'on' : ''}`, onclick: () => { aba = k; desenharTabs(); render(); } }, l)); };
   busca.addEventListener('input', () => render());
 
@@ -20,11 +24,15 @@ export default async function skills(el, { ir }) {
       for (const s of lista) (grupos[s.origem === 'embutida' ? s.categoria : s.origem === 'instalada' ? `pacote:${s.pacote}` : 'claude-code'] ||= []).push(s);
       corpo.append(h('p', { class: 'small muted' }, `${lista.length} skills · ${lista.filter((s) => s.ativa).length} ativas. Também leio as skills instaladas no Claude Code (~/.claude/skills).`));
       for (const [g, itens] of Object.entries(grupos)) {
-        const nomeG = g.startsWith('pacote:') ? `${g.slice(7)}` : CATS[g] || g;
-        corpo.append(h('h2', { style: { marginTop: '18px' } }, nomeG), h('div', { class: 'grid g2' }, itens.map((s) => h('div', { class: 'card flat' },
-          h('div', { class: 'row between', style: { flexWrap: 'nowrap' } }, h('div', { style: { fontWeight: 800 } }, s.nome), sw(s.ativa, (v) => api('skills.alternar', s.nome, v))),
-          h('p', { class: 'small muted', style: { margin: '6px 0 8px' } }, s.descricao.slice(0, 220)),
-          h('div', { class: 'row' }, h('button', { class: 'btn sm', onclick: () => ver(s.nome) }, 'Ver instruções'), h('button', { class: 'btn sm', onclick: () => ir('chat', { rascunho: `Use a skill ${s.nome} para ` }) }, 'Usar agora'))))));
+        const pacote = g.startsWith('pacote:') ? g.slice(7) : null;
+        const nomeG = pacote || CATS[g] || g;
+        corpo.append(
+          h('div', { class: 'row between rs-grupo' }, h('h2', {}, nomeG), pacote ? h('button', { class: 'btn sm', onclick: () => salvarNoComputador({ pacote }, `o pacote ${pacote}`) }, 'Salvar pacote no computador') : null),
+          h('div', { class: 'grid g2' }, itens.map((s) => h('div', { class: 'card flat' },
+            h('div', { class: 'row between', style: { flexWrap: 'nowrap' } }, h('div', { style: { fontWeight: 800 } }, s.nome), sw(s.ativa, (v) => api('skills.alternar', s.nome, v))),
+            h('p', { class: 'small muted', style: { margin: '6px 0 8px' } }, s.descricao.slice(0, 220)),
+            h('div', { class: 'row' }, h('button', { class: 'btn sm', onclick: () => ver(s.nome) }, 'Ver instruções'), h('button', { class: 'btn sm', onclick: () => ir('chat', { rascunho: `Use a skill ${s.nome} para ` }) }, 'Usar agora'),
+              s.origem !== 'claude' ? h('button', { class: 'btn sm ghost', onclick: () => salvarNoComputador({ nome: s.nome }, `a skill ${s.nome}`) }, 'Salvar no computador') : null)))));
       }
       if (!lista.length) corpo.append(empty('skills', 'Nenhuma skill encontrada.'));
     } else {
@@ -42,6 +50,8 @@ export default async function skills(el, { ir }) {
               const job = novoJob(); const off = on('progresso', (p) => { if (p.job === job) bar.textContent = `${p.pct}%`; });
               const r = await tentar(() => api('skills.instalar', s.id, job)); off();
               if (r) toast(r.instaladas ? `${r.instaladas} skill(s) instaladas de ${s.nome}` : r.mensagem);
+              if (r?.copia) toast(resumoCopia(r.copia));
+              if (r?.copiaErro) toast(`Não consegui salvar em ~/.claude/skills: ${r.copiaErro}`, 'err');
               render();
             } }, 'Instalar');
         return h('div', { class: 'card flat' },
@@ -52,6 +62,35 @@ export default async function skills(el, { ir }) {
           h('div', { class: 'row', style: { marginTop: '10px' } }, s.repo || s.tipo === 'mcp' ? acao : null, s.repo && s.mcp ? h('button', { class: 'btn sm', onclick: async () => { const r = await tentar(() => api('claude.adicionarMcp', s.id)); if (r) reiniciarClaude('Conector adicionado ao Claude Desktop.'); } }, 'MCP') : null, s.repo ? h('button', { class: 'btn sm ghost', onclick: () => api('sistema.link', `https://github.com/${s.repo}`) }, 'GitHub ↗') : null, bar));
       })));
     }
+  }
+
+  function resumoCopia(c) {
+    const partes = [];
+    if (c.copiadas.length) partes.push(`${c.copiadas.length} skill(s) salvas em ${c.destino}`);
+    if (c.existentes.length) partes.push(`${c.existentes.length} já existiam e não foram alteradas (${c.existentes.join(', ')})`);
+    if (c.ignoradas?.length) partes.push(`${c.ignoradas.length} ignorada(s)`);
+    return partes.join('. ') || 'Nada para copiar.';
+  }
+
+  // Copia uma skill ou um pacote instalado para ~/.claude/skills ou para outra pasta escolhida.
+  // Nunca substitui uma pasta existente sem perguntar.
+  function salvarNoComputador(alvo, rotulo) {
+    const copiar = async (destino) => {
+      const r = await tentar(() => api('skills.salvarNoComputador', { ...alvo, destino }));
+      if (!r) return;
+      if (r.existentes.length && await confirmar(`Já existe no destino uma pasta com o mesmo nome: ${r.existentes.join(', ')}. Substituir pela versão do Agentudo? O conteúdo atual dessa pasta será apagado.`)) {
+        const r2 = await tentar(() => api('skills.salvarNoComputador', { ...alvo, destino, substituir: true }));
+        if (r2) toast(resumoCopia(r2));
+        return;
+      }
+      toast(resumoCopia(r));
+    };
+    modal((f) => [h('h2', {}, 'Salvar no computador'),
+      h('p', { class: 'muted' }, `Copia ${rotulo} para uma pasta do computador. Na pasta do Claude (~/.claude/skills), o Claude Code e o Claude Desktop passam a usar a skill também. A cópia no Agentudo continua igual.`),
+      h('div', { class: 'row', style: { justifyContent: 'flex-end', marginTop: '12px' } },
+        h('button', { class: 'btn', onclick: f }, 'Cancelar'),
+        h('button', { class: 'btn', onclick: async () => { const pasta = await api('sistema.escolherPasta'); if (!pasta) return; f(); copiar(pasta); } }, 'Escolher outra pasta'),
+        h('button', { class: 'btn pri', onclick: () => { f(); copiar(undefined); } }, 'Salvar em ~/.claude/skills'))]);
   }
 
   // Oferece reiniciar o Claude Desktop logo depois de ligar um conector.

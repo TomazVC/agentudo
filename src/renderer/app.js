@@ -17,11 +17,12 @@ import { boasVindas } from './views/onboarding.js';
 const ROTAS = [
   { sec: null, id: 'inicio', ic: 'inicio', nome: 'Início', view: inicio },
   { sec: null, id: 'chat', ic: 'chat', nome: 'Conversar', view: chat, cheia: true },
+  { sec: null, id: 'agentes', ic: 'pessoa', nome: 'Agentes', view: agentes },
   { sec: null, id: 'memoria', ic: 'memoria', nome: 'Memória', view: memoria },
   { sec: 'Organização', id: 'calendario', ic: 'calendario', nome: 'Calendário editorial', view: calendario },
   { sec: 'Organização', id: 'agenda', ic: 'agenda', nome: 'Agenda e reuniões', view: agenda },
   { sec: 'Conteúdo', id: 'marketing', ic: 'marketing', nome: 'Marketing', view: marketing },
-  { sec: 'Conteúdo', id: 'estudio', ic: 'estudio', nome: 'Estúdio', view: estudio },
+  { sec: 'Conteúdo', id: 'estudio', ic: 'estudio', nome: 'Estúdio', view: estudio, oculta: true }, // fora do menu; aberta pelo chat
   { sec: 'Conteúdo', id: 'referencias', ic: 'referencias', nome: 'Referências', view: referencias },
   { sec: 'Conteúdo', id: 'voz', ic: 'voz', nome: 'Voz', view: voz },
   { sec: 'Conteúdo', id: 'publicar', ic: 'publicar', nome: 'Publicar', view: publicar },
@@ -29,6 +30,18 @@ const ROTAS = [
   { sec: 'Ajustes', id: 'conexoes', ic: 'conexoes', nome: 'Conexões', view: conexoes },
   { sec: 'Ajustes', id: 'config', ic: 'config', nome: 'Configurações', view: config },
 ];
+
+// A tela de Agentes é carregada sob demanda: se o arquivo ainda não existir, mostra um aviso.
+async function agentes(el, ctx) {
+  let mod;
+  try { mod = await import('./views/agentes.js'); } catch {
+    el.append(
+      h('div', { class: 'page-head' }, h('div', {}, h('h1', {}, 'Agentes'), h('p', { class: 'sub' }, 'Agentes de IA com papéis definidos.'))),
+      h('div', { class: 'card empty' }, h('p', {}, 'Esta tela ainda está sendo preparada.')));
+    return undefined;
+  }
+  return mod.default(el, ctx);
+}
 
 let atual = null;
 let limpar = null;
@@ -40,32 +53,34 @@ export async function aplicarTema() {
   return c;
 }
 
+// Barra lateral recolhível: só ícones quando recolhida; estado salvo no navegador.
+const CHAVE_MENU = 'agentudo.menuRecolhido';
+function menuRecolhido() { try { return localStorage.getItem(CHAVE_MENU) === '1'; } catch { return false; } }
+function definirMenu(recolhido) {
+  document.body.classList.toggle('menu-recolhido', recolhido);
+  try { localStorage.setItem(CHAVE_MENU, recolhido ? '1' : '0'); } catch {}
+  const b = document.querySelector('.side-recolher');
+  if (b) { b.title = recolhido ? 'Expandir menu' : 'Recolher menu'; b.setAttribute('aria-label', b.title); b.setAttribute('aria-expanded', String(!recolhido)); }
+}
+document.body.classList.toggle('menu-recolhido', menuRecolhido());
+
+const SVG_PAINEL = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="3"/><path d="M9.5 4.5v15"/></svg>';
+
 function sidebar() {
   const side = document.getElementById('side');
   side.innerHTML = '';
-  side.append(h('div', { class: 'brand' }, h('div', { class: 'logo' }, icone('memoria', 20)), 'Agentudo'));
-  const rodape = h('div', { class: 'side-rodape' });
+  const recolhido = document.body.classList.contains('menu-recolhido');
+  side.append(h('div', { class: 'brand' },
+    h('div', { class: 'logo' }, icone('memoria', 20)),
+    h('span', { class: 'brand-nome' }, 'Agentudo'),
+    h('button', { class: 'side-recolher', type: 'button', title: recolhido ? 'Expandir menu' : 'Recolher menu', 'aria-label': recolhido ? 'Expandir menu' : 'Recolher menu', 'aria-expanded': String(!recolhido), html: SVG_PAINEL,
+      onclick: () => definirMenu(!document.body.classList.contains('menu-recolhido')) })));
   let sec = undefined;
   for (const r of ROTAS) {
-    if (r.sec !== sec) { sec = r.sec; if (sec) side.append(h('div', { class: 'nav-sec' }, sec)); }
-    side.append(h('button', { class: `nav ${atual === r.id ? 'on' : ''}`, onclick: () => ir(r.id) }, h('span', { class: 'ic' }, icone(r.ic)), r.nome));
+    if (r.oculta) continue;
+    if (r.sec !== sec) { sec = r.sec; if (sec) side.append(h('div', { class: 'nav-sec' }, h('span', {}, sec))); }
+    side.append(h('button', { class: `nav ${atual === r.id ? 'on' : ''}`, title: r.nome, onclick: () => ir(r.id) }, h('span', { class: 'ic' }, icone(r.ic)), h('span', { class: 'nav-txt' }, r.nome)));
   }
-  side.append(rodape);
-  desenharRodape(rodape);
-}
-
-// Rodapé da barra lateral: versão e botão para forçar a procura de atualização.
-let estadoAtualizacao = null;
-const TXT_ATUALIZACAO = { dev: 'modo desenvolvimento', procurando: 'procurando…', atualizado: 'versão mais recente', baixando: 'baixando atualização', pronta: 'atualização pronta', disponivel: 'versão nova disponível', erro: 'não consegui verificar' };
-function desenharRodape(el) {
-  if (!el) return;
-  const st = estadoAtualizacao || {};
-  el.innerHTML = '';
-  el.append(
-    h('div', { class: 'small muted' }, `Versão ${st.versaoAtual || ''}`, st.estado && TXT_ATUALIZACAO[st.estado] ? ` · ${TXT_ATUALIZACAO[st.estado]}${st.estado === 'baixando' ? ` ${st.progresso || 0}%` : ''}` : ''),
-    st.estado === 'pronta' || st.estado === 'disponivel'
-      ? h('button', { class: 'btn pri sm', onclick: () => api('atualizacao.instalar') }, st.estado === 'pronta' ? 'Reiniciar e atualizar' : 'Baixar versão nova')
-      : h('button', { class: 'btn sm', disabled: st.estado === 'procurando' || st.estado === 'baixando', onclick: async () => { estadoAtualizacao = { ...st, estado: 'procurando' }; desenharRodape(el); estadoAtualizacao = await api('atualizacao.procurar'); desenharRodape(el); } }, icone('atualizar', 15), 'Procurar atualização'));
 }
 
 export async function ir(id, params) {
@@ -94,9 +109,8 @@ window.addEventListener('DOMContentLoaded', async () => {
       h('button', { class: 'btn pri sm', onclick: () => api('atualizacao.instalar') }, st.estado === 'pronta' ? 'Reiniciar e atualizar' : 'Baixar'),
       h('button', { class: 'btn ghost sm', onclick: (e) => e.target.closest('.faixa-atualizacao').remove() }, 'Depois')));
   };
-  const aoMudar = (st) => { estadoAtualizacao = st; faixa(st); desenharRodape(document.querySelector('.side-rodape')); };
-  on('atualizacao', aoMudar);
-  api('atualizacao.estado').then(aoMudar).catch(() => {});
+  on('atualizacao', faixa);
+  api('atualizacao.estado').then(faixa).catch(() => {});
   await ir('inicio');
   if (!c.nome && !c.segredos.anthropicKey && !c.segredos.openaiKey) boasVindas(() => ir('inicio'));
 });

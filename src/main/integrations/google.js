@@ -37,9 +37,14 @@ async function token() {
   let t = store.getSecret('googleTokens', true);
   if (!t) throw new Error('Google não conectado. Vá em Conexões > Google.');
   if (Date.now() > t.obtido_em + (t.expires_in - 120) * 1000) {
-    const { clientId, clientSecret } = cfg();
-    t = await oauth.refresh({ tokenUrl: TOKEN, clientId, clientSecret, refreshToken: t.refresh_token });
-    store.setSecret('googleTokens', t);
+    t = await oauth.renovarSeguro('google', async () => {
+      const atual = store.getSecret('googleTokens', true);
+      if (atual && Date.now() < atual.obtido_em + (atual.expires_in - 120) * 1000) return atual;
+      const { clientId, clientSecret } = cfg();
+      const novo = await oauth.refresh({ tokenUrl: TOKEN, clientId, clientSecret, refreshToken: atual.refresh_token });
+      store.setSecret('googleTokens', novo);
+      return novo;
+    });
   }
   return t.access_token;
 }

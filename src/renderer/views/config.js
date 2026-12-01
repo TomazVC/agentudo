@@ -7,7 +7,7 @@ export default async function config(el, { params }) {
   const tabs = h('div', { class: 'tabs' });
   const corpo = h('div', { class: 'card' });
   el.append(pageHead('Configurações', 'Tudo simples: cada opção explica o que faz.'), h('div', { style: { marginBottom: '14px' } }, tabs), corpo);
-  const ABAS = [['geral', 'Geral'], ['ia', 'Inteligência'], ['pastas', 'Pastas'], ['memoria', 'Memória'], ['notificacoes', 'Notificações'], ['permissoes', 'Permissões'], ['voz', 'Voz'], ['sobre', 'Sobre']];
+  const ABAS = [['geral', 'Geral'], ['ia', 'Inteligência'], ['pastas', 'Pastas'], ['agentes', 'Agentes'], ['memoria', 'Memória'], ['notificacoes', 'Notificações'], ['permissoes', 'Permissões'], ['voz', 'Voz'], ['sobre', 'Sobre']];
   const desenharTabs = () => { tabs.innerHTML = ''; for (const [k, l] of ABAS) tabs.append(h('button', { class: `tab ${aba === k ? 'on' : ''}`, onclick: () => { aba = k; desenharTabs(); render(); } }, l)); };
   const set = async (patch) => { await tentar(() => api('config.set', patch)); };
 
@@ -49,6 +49,30 @@ export default async function config(el, { params }) {
           chave('openaiKey', 'Chave do ChatGPT (OpenAI)', c.segredos.openaiKey, 'platform.openai.com › API keys. Também usada para transcrição (Whisper) e vozes prontas, mesmo quando você entra com a conta.'),
           opt('Modelo do ChatGPT', 'Ex.: gpt-5 ou gpt-5-mini.', h('div', { style: { width: '260px' } }, mo))),
         opt('Testar conexão', 'Envia uma mensagem curta para conferir.', h('button', { class: 'btn', onclick: async () => { const r = await tentar(() => api('ia.testar')); if (r) toast(`Funcionando: ${(MODOS.find(([k]) => k === r.provedor) || [0, r.provedor])[1]}`); } }, 'Testar')),
+      );
+    } else if (aba === 'agentes') {
+      const lista = await api('agentes.listar');
+      const editor = (a) => {
+        const nome = input(a.nome || '', { placeholder: 'Nome (ex.: Helena)' });
+        const cargo = input(a.cargo || '', { placeholder: 'Cargo (ex.: CEO)' });
+        const desc = input(a.descricao || '', { placeholder: 'Em uma frase: no que ajuda' });
+        const prompt = h('textarea', { rows: 9, placeholder: 'Como ele pensa e trabalha, o que entrega, regras.' });
+        prompt.value = a.prompt || '';
+        return h('details', { class: 'card flat', style: { marginBottom: '10px' }, open: !a.id },
+          h('summary', { style: { cursor: 'pointer', fontWeight: 800 } }, a.id ? `${a.nome} · ${a.cargo}` : 'Novo agente'),
+          h('div', { class: 'stack', style: { marginTop: '10px' } },
+            h('div', { class: 'grid g2' }, field('Nome', nome), field('Cargo', cargo)),
+            field('Descrição curta', desc),
+            field('Prompt (instruções do agente)', prompt, 'Todos os agentes já recebem o contexto do negócio (THE-Memory) e as ferramentas do Agentudo.'),
+            h('div', { class: 'row' },
+              h('button', { class: 'btn pri sm', onclick: async () => { const r = await tentar(() => api('agentes.salvar', { id: a.id, nome: nome.value, cargo: cargo.value, descricao: desc.value, prompt: prompt.value }), 'Agente salvo'); if (r) render(); } }, 'Salvar'),
+              a.id ? h('button', { class: 'btn sm', onclick: async () => { await tentar(() => api('agentes.restaurar', a.id), 'Padrão restaurado'); render(); } }, 'Restaurar padrão') : null,
+              a.id ? h('button', { class: 'btn sm danger', onclick: async () => { await tentar(() => api('agentes.remover', a.id), 'Agente removido'); render(); } }, 'Remover') : null)));
+      };
+      corpo.append(
+        h('p', { class: 'small muted', style: { marginTop: 0 } }, 'Configure o nome e o prompt de cada agente. Eles aparecem em Agentes e no seletor "Falando com" da conversa.'),
+        ...lista.map(editor), editor({}),
+        h('div', { class: 'row', style: { marginTop: '6px' } }, h('button', { class: 'btn sm ghost', onclick: async () => { await tentar(() => api('agentes.restaurar'), 'Agentes padrão restaurados'); render(); } }, 'Restaurar todos os agentes padrão')),
       );
     } else if (aba === 'pastas') {
       const projPadrao = await api('pastas.padraoProjetos');

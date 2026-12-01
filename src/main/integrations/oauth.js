@@ -84,4 +84,39 @@ async function refresh({ tokenUrl, clientId, clientSecret, refreshToken, scopes 
   return { ...j, refresh_token: j.refresh_token || refreshToken, obtido_em: Date.now() };
 }
 
-module.exports = { authorize, refresh };
+// Renovação segura do acesso, usada por Microsoft, Google e Granola:
+// - uma renovação por vez para cada conta (a tela e os lembretes pedindo ao mesmo tempo não brigam);
+// - tenta de novo quando a internet ainda não voltou (ex.: logo depois de atualizar e reabrir o app);
+// - registra o motivo de cada falha em dados/conexoes.log (sem tokens), para diagnóstico.
+const emAndamento = new Map();
+function registrar(conta, msg) {
+  try {
+    const store = require('../store');
+    const fs = require('fs');
+    const f = store.file('conexoes.log');
+    const linha = `${new Date().toISOString()} ${conta}: ${String(msg).replace(/[A-Za-z0-9_\-.]{40,}/g, '[…]').slice(0, 400)}\n`;
+    fs.appendFileSync(f, linha, 'utf8');
+    if (fs.statSync(f).size > 200_000) fs.writeFileSync(f, fs.readFileSync(f, 'utf8').slice(-100_000), 'utf8');
+  } catch {}
+}
+const erroDeRede = (e) => /fetch failed|ENOTFOUND|ECONNRESET|ETIMEDOUT|EAI_AGAIN|ECONNREFUSED|network|socket/i.test(`${e?.message} ${e?.cause?.code || ''} ${e?.cause?.message || ''}`);
+
+function renovarSeguro(conta, fn) {
+  if (emAndamento.has(conta)) return emAndamento.get(conta);
+  const p = (async () => {
+    let ultimo;
+    for (let tentativa = 0; tentativa < 4; tentativa++) {
+      try { return await fn(); } catch (e) {
+        ultimo = e;
+        registrar(conta, `${erroDeRede(e) ? 'rede' : 'recusado'} (tentativa ${tentativa + 1}): ${e.message}`);
+        if (!erroDeRede(e)) break;
+        await new Promise((r) => setTimeout(r, 1500 * (tentativa + 1)));
+      }
+    }
+    throw erroDeRede(ultimo) ? new Error(`Sem conexão com a internet para renovar o acesso (${conta}). Tente "Atualizar" em instantes.`) : ultimo;
+  })().finally(() => emAndamento.delete(conta));
+  emAndamento.set(conta, p);
+  return p;
+}
+
+module.exports = { authorize, refresh, renovarSeguro, registrar };

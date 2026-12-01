@@ -119,18 +119,29 @@ const API = {
   'memoria.checkpoint': (o) => memory.saveCheckpoint(o),
   'memoria.abrirNoObsidian': (rel) => shell.openExternal(`obsidian://open?path=${encodeURIComponent(path.join(store.getSettings().vaultPath, rel))}`),
 
-  'chat.lista': () => conversas.all().map(({ id, titulo, atualizadoEm }) => ({ id, titulo, atualizadoEm })),
+  'chat.lista': () => conversas.all().map(({ id, titulo, atualizadoEm, agenteId }) => ({ id, titulo, atualizadoEm, agenteId })),
+  'referencias.listar': () => require('./referencias').listar(),
+  'referencias.pastas': () => require('./referencias').pastas(),
+  'referencias.criarPasta': (nome) => require('./referencias').criarPasta(nome),
+  'referencias.renomearPasta': (id, nome) => require('./referencias').renomearPasta(id, nome),
+  'referencias.excluirPasta': (id) => require('./referencias').excluirPasta(id),
+  'referencias.mover': (refId, pastaId) => require('./referencias').mover(refId, pastaId),
+  'skills.salvarNoComputador': (o) => skills.salvarNoComputador(o),
+  'agentes.listar': () => require('./agentes').listar(),
+  'agentes.salvar': (a) => require('./agentes').salvar(a),
+  'agentes.remover': (id) => require('./agentes').remover(id),
+  'agentes.restaurar': (id) => require('./agentes').restaurar(id),
   'chat.abrir': (id) => conversas.all().find((c) => c.id === id) || null,
   'chat.transcreverVoz': (bytes, mime) => require('./ditado').transcrever(bytes, mime),
   'chat.provedor': () => { try { return llm.provedor(); } catch { return null; } },
   'chat.apagar': (id) => { conversas.save(conversas.all().filter((c) => c.id !== id)); return true; },
-  'chat.enviar': async (id, texto) => {
+  'chat.enviar': async (id, texto, opcoes = {}) => {
     const all = conversas.all();
     let c = all.find((x) => x.id === id);
-    if (!c) { c = { id: id || crypto.randomUUID(), titulo: texto.slice(0, 60), mensagens: [], criadoEm: new Date().toISOString() }; all.unshift(c); }
+    if (!c) { c = { id: id || crypto.randomUUID(), titulo: texto.split('\n')[0].slice(0, 60), agenteId: opcoes.agenteId || null, mensagens: [], criadoEm: new Date().toISOString() }; all.unshift(c); }
     c.mensagens.push({ role: 'user', content: texto, em: new Date().toISOString() });
     const historico = c.mensagens.slice(-30).map(({ role, content }) => ({ role, content }));
-    const resposta = await llm.conversar(historico, (ev) => win?.webContents.send('chat-evento', { id: c.id, ...ev }));
+    const resposta = await llm.conversar(historico, (ev) => win?.webContents.send('chat-evento', { id: c.id, ...ev }), { agenteId: c.agenteId });
     c.mensagens.push({ role: 'assistant', content: resposta, em: new Date().toISOString() });
     c.atualizadoEm = new Date().toISOString();
     conversas.save([c, ...all.filter((x) => x.id !== c.id)]);
@@ -248,7 +259,7 @@ async function testeFumaca() {
   const espera = (ms) => new Promise((r) => setTimeout(r, ms));
   await espera(2500);
   const dir = process.env.AGENTUDO_CAPTURAS;
-  for (const rota of ['inicio', 'chat', 'memoria', 'calendario', 'agenda', 'marketing', 'estudio', 'referencias', 'voz', 'publicar', 'skills', 'conexoes', 'config']) {
+  for (const rota of ['inicio', 'chat', 'agentes', 'memoria', 'calendario', 'agenda', 'marketing', 'estudio', 'referencias', 'voz', 'publicar', 'skills', 'conexoes', 'config']) {
     win.webContents.send('navegar', rota);
     await espera(1800);
     const txt = await win.webContents.executeJavaScript("document.querySelector('#main').innerText.slice(0, 80).replace(/\\n/g, ' | ')");

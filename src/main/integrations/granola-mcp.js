@@ -41,9 +41,13 @@ async function token() {
   if (!t) throw new Error('Granola não conectado. Vá em Conexões > Granola > Entrar com Granola.');
   if (t.expires_in && Date.now() > t.obtido_em + (t.expires_in - 120) * 1000) {
     if (!t.refresh_token) throw new Error('O acesso ao Granola expirou: clique em "Entrar com Granola" de novo.');
-    const novo = await oauth.refresh({ tokenUrl: t.tokenUrl, clientId: t.client_id, refreshToken: t.refresh_token });
-    t = { ...t, ...novo };
-    store.setSecret(SEGREDO, t);
+    t = await oauth.renovarSeguro('granola', async () => {
+      const atual = store.getSecret(SEGREDO, true);
+      if (atual && Date.now() < atual.obtido_em + (atual.expires_in - 120) * 1000) return atual;
+      const novo = { ...atual, ...(await oauth.refresh({ tokenUrl: atual.tokenUrl, clientId: atual.client_id, refreshToken: atual.refresh_token })) };
+      store.setSecret(SEGREDO, novo);
+      return novo;
+    });
   }
   return t.access_token;
 }
