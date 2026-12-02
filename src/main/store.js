@@ -12,13 +12,10 @@ const DATA_DIR = process.env.AGENTUDO_DATA || (() => {
 })();
 fs.mkdirSync(DATA_DIR, { recursive: true });
 
+// Para quem instala do zero: a memória começa numa pasta própria do Agentudo (Documentos/Agentudo/Memória).
+// Quem já usa um vault do Obsidian escolhe a pasta em Configurações > Memória.
 function defaultVault() {
-  const candidatos = [
-    path.join(os.homedir(), 'Obsidian', 'THE-Memory'),
-    path.join(os.homedir(), 'Documents', 'THE-Memory'),
-    path.join(os.homedir(), 'THE-Memory'),
-  ];
-  return candidatos.find((p) => fs.existsSync(p)) || candidatos[0];
+  return path.join(os.homedir(), 'Documents', 'Agentudo', 'Memória');
 }
 
 const DEFAULT_SETTINGS = {
@@ -49,19 +46,48 @@ const DEFAULT_SETTINGS = {
   skillsExtras: [],
   // Onde salvar o que o Agentudo gera. Vazio = padrão (vídeo/imagem: pasta Agentudo-editados ao lado do original).
   pastas: { video: '', imagem: '', voz: '', projetos: '', documentos: '' },
+  ia: { modoAvancado: false, modeloTranscricao: '' },
   iniciarComSistema: false,
 };
 
 function file(name) { return path.join(DATA_DIR, name); }
 
-function readJson(name, fallback) {
-  try { return JSON.parse(fs.readFileSync(file(name), 'utf8')); } catch { return structuredClone(fallback); }
+// Espera curta síncrona (para novas tentativas de leitura/gravação no Windows).
+function pausa(ms) { try { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); } catch {} }
+
+// Lê um JSON. Arquivo inexistente devolve o padrão; arquivo momentaneamente ocupado (outro processo
+// gravando, antivírus) é lido de novo algumas vezes antes de desistir. Com estrito, a falha vira erro
+// em vez de devolver o padrão (usado nos segredos, para nunca "esquecer" uma conexão por engano).
+function readJson(name, fallback, { estrito = false } = {}) {
+  let ultimo;
+  for (let i = 0; i < 6; i++) {
+    try { return JSON.parse(fs.readFileSync(file(name), 'utf8')); } catch (e) {
+      if (e.code === 'ENOENT') return structuredClone(fallback);
+      ultimo = e; pausa(40 * (i + 1));
+    }
+  }
+  registrarFalha(`leitura de ${name} falhou: ${ultimo?.code || ''} ${ultimo?.message || ultimo}`);
+  if (estrito) throw new Error(`Não consegui ler ${name} agora (${ultimo?.code || 'erro'}). Tente de novo em instantes.`);
+  return structuredClone(fallback);
 }
 
 function writeJson(name, data) {
   const tmp = file(name) + '.tmp';
   fs.writeFileSync(tmp, JSON.stringify(data, null, 2), 'utf8');
-  fs.renameSync(tmp, file(name));
+  for (let i = 0; ; i++) {
+    try { fs.renameSync(tmp, file(name)); return; } catch (e) {
+      if (i >= 6 || !['EPERM', 'EBUSY', 'EACCES'].includes(e.code)) throw e;
+      pausa(50 * (i + 1));
+    }
+  }
+}
+
+// Registro de diagnóstico (sem segredos) em dados/conexoes.log.
+function registrarFalha(msg) {
+  try {
+    const f = file('conexoes.log');
+    fs.appendFileSync(f, `${new Date().toISOString()} armazenamento: ${String(msg).slice(0, 300)}\n`, 'utf8');
+  } catch {}
 }
 
 function deepMerge(base, extra) {
@@ -81,9 +107,15 @@ function setSettings(patch) {
 }
 
 // ---- segredos ----
-function readSecrets() { return readJson('segredos.json', {}); }
+// Leitura estrita: se o arquivo estiver ocupado, é melhor falhar do que achar que não há conexão
+// (e, pior, regravar o arquivo sem as outras contas).
+function readSecrets() { return readJson('segredos.json', {}, { estrito: true }); }
+const cacheSegredos = new Map(); // últimos valores lidos com sucesso neste processo
+// No modo MCP (Claude Desktop, node puro) não há cofre do sistema: não grava segredos.
 function setSecret(key, value) {
+  if (process.env.ELECTRON_RUN_AS_NODE) { registrarFalha(`gravação de segredo ignorada no modo MCP (${key})`); return; }
   const all = readSecrets();
+  cacheSegredos.delete(key);
   if (value === null || value === undefined || value === '') { delete all[key]; writeJson('segredos.json', all); return; }
   const text = typeof value === 'string' ? value : JSON.stringify(value);
   if (safeStorage && safeStorage.isEncryptionAvailable && safeStorage.isEncryptionAvailable()) {
@@ -94,17 +126,29 @@ function setSecret(key, value) {
   writeJson('segredos.json', all);
 }
 function getSecret(key, asJson = false) {
-  const item = readSecrets()[key];
-  if (!item) return null;
+  let all;
+  try { all = readSecrets(); } catch (e) {
+    // arquivo ocupado: usa o último valor bom em memória, se houver
+    if (cacheSegredos.has(key)) return asJson ? safeParse(cacheSegredos.get(key)) : cacheSegredos.get(key);
+    throw e;
+  }
+  const item = all[key];
+  if (!item) { cacheSegredos.delete(key); return null; }
   let text = null;
   try {
     if (item.enc && safeStorage) text = safeStorage.decryptString(Buffer.from(item.enc, 'base64'));
     else if (item.plain) text = Buffer.from(item.plain, 'base64').toString('utf8');
-  } catch { return null; }
+  } catch (e) {
+    registrarFalha(`não consegui decifrar ${key}: ${e.message}`);
+    if (cacheSegredos.has(key)) text = cacheSegredos.get(key);
+    else return null;
+  }
+  if (text !== null) cacheSegredos.set(key, text);
   if (!asJson) return text;
-  try { return JSON.parse(text); } catch { return null; }
+  return safeParse(text);
 }
-function hasSecret(key) { return Boolean(readSecrets()[key]); }
+function safeParse(t) { try { return JSON.parse(t); } catch { return null; } }
+function hasSecret(key) { try { return Boolean(readSecrets()[key]); } catch { return cacheSegredos.has(key); } }
 function secretStatus() {
   const keys = ['anthropicKey', 'openaiKey', 'elevenlabsKey', 'googleClientSecret', 'googleTokens', 'msTokens', 'metaToken', 'linkedinToken', 'metricoolToken'];
   return Object.fromEntries(keys.map((k) => [k, hasSecret(k)]));

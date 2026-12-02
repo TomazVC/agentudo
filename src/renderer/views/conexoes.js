@@ -1,9 +1,13 @@
 import { h, api, pageHead, tentar, toast, input, field, modal, confirmar } from '../lib.js';
 
+const seg0 = (cfg) => cfg.segredos || {};
+
 export default async function conexoes(el, { ir }) {
   const render = async () => {
     el.innerHTML = '';
-    const [st, cfg] = await Promise.all([api('conexoes.status'), api('config.get')]);
+    const [st, cfg, contas] = await Promise.all([api('conexoes.status'), api('config.get'), api('ia.contas').catch(() => ({}))]);
+    const claudeOk = Boolean(seg0(cfg).anthropicKey || contas['claude-conta']?.logado);
+    const gptOk = Boolean(seg0(cfg).openaiKey || contas['chatgpt-conta']?.logado);
     const seg = cfg.segredos;
 
     const status = (ok, txt = ok ? 'Conectado' : 'Não conectado') => h('span', { class: `pill ${ok ? 'ok' : ''}` }, ok ? `● ${txt}` : txt);
@@ -47,10 +51,10 @@ export default async function conexoes(el, { ir }) {
       pageHead('Conexões', 'Conecte suas contas. Tudo fica salvo e criptografado só neste computador — sem login no Agentudo.'),
       h('h2', {}, 'Inteligência'),
       h('div', { class: 'grid g2', style: { marginBottom: '22px' } },
-        bloco('', 'Claude (Anthropic)', 'Cérebro principal do agente. Entre com a sua conta do Claude ou use uma chave de API.', (seg.anthropicKey || cfg.provider === 'claude-conta'),
-          [h('button', { class: 'btn sm', onclick: () => ir('config', { aba: 'ia' }) }, (seg.anthropicKey || cfg.provider === 'claude-conta') ? 'Gerenciar' : 'Conectar')]),
-        bloco('', 'ChatGPT (OpenAI)', 'Entre com a sua conta do ChatGPT ou use uma chave de API (a chave também serve para transcrição e vozes prontas).', (seg.openaiKey || cfg.provider === 'chatgpt-conta'),
-          [h('button', { class: 'btn sm', onclick: () => ir('config', { aba: 'ia' }) }, (seg.openaiKey || cfg.provider === 'chatgpt-conta') ? 'Gerenciar' : 'Conectar')]),
+        bloco('', 'Claude (Anthropic)', 'Cérebro principal do agente. Entre com a sua conta do Claude ou use uma chave de API.', claudeOk,
+          [h('button', { class: 'btn sm', onclick: () => ir('config', { aba: 'ia' }) }, claudeOk ? 'Gerenciar' : 'Conectar')]),
+        bloco('', 'ChatGPT (OpenAI)', 'Entre com a sua conta do ChatGPT ou use uma chave de API (a chave também serve para transcrição e vozes prontas).', gptOk,
+          [h('button', { class: 'btn sm', onclick: () => ir('config', { aba: 'ia' }) }, gptOk ? 'Gerenciar' : 'Conectar')]),
         bloco('', 'Claude Desktop e Claude Code (MCP)', 'Deixa o Claude do seu computador consultar a memória, o calendário editorial, as referências e as skills do Agentudo.', st.claude.agentudoConectado,
           [st.claude.agentudoConectado
             ? h('button', { class: 'btn sm', onclick: async () => { await tentar(() => api('claude.desconectar'), 'Desconectado do Claude Desktop'); render(); } }, 'Desconectar')
@@ -71,7 +75,7 @@ export default async function conexoes(el, { ir }) {
           h('button', { class: `btn sm ${st.microsoft ? '' : 'pri'}`, onclick: async () => { toast('Abrindo o navegador: escolha a conta que você usa no Outlook e no Teams.'); const r = await tentar(() => api('microsoft.conectar')); if (r) { toast(r.conta ? `Conectado como ${r.conta.email}` : 'Microsoft 365 conectado!'); render(); } } }, st.microsoft ? 'Trocar de conta' : '2. Entrar com Microsoft'),
           st.microsoft ? contaMicrosoft(cfg.microsoft.conta) : null],
           ['Acesse entra.microsoft.com › Registros de aplicativo › Novo registro.', 'Em Autenticação, adicione a plataforma “Aplicativos móveis e da área de trabalho” com o URI http://localhost e ative “Permitir fluxos de cliente público”.', 'Em Permissões de API (Microsoft Graph, delegadas): Calendars.ReadWrite, Mail.Read, Mail.Send, Chat.Read, OnlineMeetings.Read, Team.ReadBasic.All, User.Read, offline_access.', 'Copie o Application (client) ID e o tenant; em contas corporativas, o admin pode precisar consentir.']),
-        bloco('', 'Granola', 'Notas, transcrições, decisões e ações das suas reuniões, pela sua conta do Granola (conector oficial). As reuniões já organizadas no THE-Memory também aparecem.', st.granolaMcp, [
+        bloco('', 'Granola', 'Notas, transcrições, decisões e ações das suas reuniões, pela sua conta do Granola (conector oficial). As reuniões já organizadas na memória também aparecem.', st.granolaMcp, [
           st.granolaMcp ? h('button', { class: 'btn sm', onclick: async () => { await api('granola.desconectar'); render(); } }, 'Desconectar') : null,
           h('button', { class: `btn sm ${st.granolaMcp ? '' : 'pri'}`, onclick: async () => { toast('Abrindo o navegador: entre com a sua conta do Granola.'); const r = await tentar(() => api('granola.conectar')); if (r) { toast(r.ferramentas?.length ? `Granola conectado (${r.ferramentas.length} ferramentas)` : 'Granola conectado'); render(); } } }, st.granolaMcp ? 'Entrar de novo' : 'Entrar com Granola'),
           h('button', { class: 'btn sm', onclick: () => ir('skills') }, 'Granola no Claude Desktop')],

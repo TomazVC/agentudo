@@ -41,8 +41,8 @@ export function boasVindas(pronto) {
         const caminho = input(c.vaultPath);
         box.append(
           h('h1', {}, 'Conectar a memória'),
-          h('p', { class: 'muted' }, 'Vou usar o seu vault THE-Memory (Obsidian) como conhecimento prévio — leio com cuidado e salvo novas notas na pasta “Agentudo”.'),
-          field('Pasta do THE-Memory', h('div', { class: 'row', style: { flexWrap: 'nowrap' } }, caminho, h('button', { class: 'btn', onclick: async () => { const p = await api('sistema.escolherPasta'); if (p) caminho.value = p; } }, 'Escolher'))),
+          h('p', { class: 'muted' }, 'Onde ficam suas notas? Pode ser um vault do Obsidian ou qualquer pasta com arquivos .md. Se você não tem, deixe a pasta sugerida: eu crio e começo a guardar o que aprender.'),
+          field('Pasta da memória', h('div', { class: 'row', style: { flexWrap: 'nowrap' } }, caminho, h('button', { class: 'btn', onclick: async () => { const p = await api('sistema.escolherPasta'); if (p) caminho.value = p; } }, 'Escolher'))),
           h('div', { class: 'row', style: { justifyContent: 'flex-end', marginTop: '16px' } }, h('button', { class: 'btn pri', onclick: async () => {
             await tentar(() => api('config.set', { nome: dados.nome, provider: dados.provider, vaultPath: caminho.value.trim() }));
             await api('memoria.reindex');

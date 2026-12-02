@@ -1,4 +1,4 @@
-// Segundo cérebro: indexa o vault THE-Memory (Obsidian, Markdown) e as notas do próprio Agentudo.
+// Segundo cérebro: indexa o vault de memória (pasta de Markdown, ex.: Obsidian) e as notas do próprio Agentudo.
 // Busca por relevância (BM25), leitura seletiva e gravação de notas/checkpoints seguindo o PROTOCOLO.md.
 const fs = require('fs');
 const path = require('path');
@@ -11,7 +11,14 @@ const STOP = new Set('a o e é de da do das dos em no na nos nas um uma para por
 let index = { docs: [], df: new Map(), avgLen: 0, root: null, at: 0 };
 
 function vaultRoot() { return store.getSettings().vaultPath; }
-function vaultOk() { const r = vaultRoot(); return Boolean(r) && fs.existsSync(r); }
+function vaultOk() {
+  const r = vaultRoot();
+  if (!r) return false;
+  if (!fs.existsSync(r) && /[\\/]Agentudo[\\/]Mem/.test(r)) { try { fs.mkdirSync(r, { recursive: true }); } catch {} } // pasta padrão: cria sozinha
+  return fs.existsSync(r);
+}
+// Onde ficam os registros de sessão: Codex/Sessoes quando o vault já usa esse protocolo; senão Agentudo/Sessoes.
+function pastaSessoes() { return fs.existsSync(path.join(vaultRoot(), 'Codex')) ? 'Codex' : 'Agentudo'; }
 
 function norm(s) { return s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, ''); }
 function tokens(s) { return norm(s).split(/[^a-z0-9]+/).filter((t) => t.length > 1 && !STOP.has(t)); }
@@ -121,7 +128,7 @@ function hoje() {
 const SEGREDO = /(sk-[a-z0-9_-]{16,}|sk-ant-[a-z0-9_-]{16,}|xox[abp]-[a-z0-9-]+|ghp_[a-z0-9]{20,}|AIza[0-9a-z_-]{30,}|EAA[a-z0-9]{40,}|-----BEGIN [A-Z ]*PRIVATE KEY-----)/i;
 
 function saveNote({ titulo, conteudo, pasta = 'Notas', tags = [] }) {
-  if (!vaultOk()) throw new Error('Vault THE-Memory não encontrado. Ajuste o caminho em Configurações.');
+  if (!vaultOk()) throw new Error('Pasta de memória não encontrada. Ajuste o caminho em Configurações > Memória.');
   if (!store.getSettings().memoriaEscrita) throw new Error('Escrita na memória está desligada em Configurações.');
   if (SEGREDO.test(conteudo)) throw new Error('A nota parece conter uma chave ou token. Por segurança, ela não foi salva.');
   const base = store.getSettings().pastaNotas || 'Agentudo';
@@ -174,20 +181,21 @@ function lista(itens, vazio = 'Nenhum registro nesta etapa.') {
 }
 
 function saveCheckpoint(data) {
-  if (!vaultOk()) throw new Error('Vault THE-Memory não encontrado.');
+  if (!vaultOk()) throw new Error('Pasta de memória não encontrada. Ajuste em Configurações > Memória.');
   const s = store.getSettings();
   if (!s.permissoes.registrarCheckpoints) throw new Error('Registro de checkpoints desativado em Configurações > Permissões.');
   const texto = JSON.stringify(data);
   if (SEGREDO.test(texto)) throw new Error('O checkpoint parece conter credencial; não gravado.');
   const id = data.id || crypto.randomUUID();
-  const dir = safePath('Codex/Sessoes');
+  const base = pastaSessoes();
+  const dir = safePath(`${base}/Sessoes`);
   fs.mkdirSync(dir, { recursive: true });
-  const rel = `Codex/Sessoes/${id}.md`;
+  const rel = `${base}/Sessoes/${id}.md`;
   const titulo = (data.titulo || 'Agentudo — registro').replace(/\n/g, ' ');
   const md = `---\ntags: [categoria/memoria, categoria/agentudo]\n---\n# ${titulo}\n\n## Identificação\n- ID: ${id}\n- Agente: Agentudo (${s.provider === 'openai' ? 'OpenAI ' + s.modeloOpenai : 'Claude ' + s.modeloClaude})\n- Projeto: ${data.projeto || 'Agentudo — segundo cérebro'}\n- Data: ${hoje()}\n- Fuso: America/Sao_Paulo\n- Fontes: ${data.fontes || 'conversa no Agentudo'}\n\n## Aprendido / fatos confirmados\n${lista(data.aprendido)}\n\n## Alterado e verificado\n${lista(data.alterado)}\n\n## Decisões\n${lista(data.decisoes)}\n\n## Hipóteses\n${lista(data.hipoteses)}\n\n## Pendências\n${lista(data.pendencias)}\n\n## Referências\n${lista(data.referencias)}\n`;
   withLock(() => {
     fs.writeFileSync(safePath(rel), md, 'utf8');
-    const idxPath = safePath('Codex/INDICE.md');
+    const idxPath = safePath(`${base}/INDICE.md`);
     if (fs.existsSync(idxPath)) {
       const idx = fs.readFileSync(idxPath, 'utf8');
       const linha = `- [[Sessoes/${id}|${titulo}]]`;
@@ -210,7 +218,7 @@ function stats() {
     disponivel: vaultOk(),
     notas: idx.docs.length,
     notasAgentudo: idx.docs.filter((d) => d.rel.startsWith(pasta + '/')).length,
-    sessoes: idx.docs.filter((d) => d.rel.startsWith('Codex/Sessoes/')).length,
+    sessoes: idx.docs.filter((d) => /^(Codex|Agentudo)\/Sessoes\//.test(d.rel)).length,
     reunioes: idx.docs.filter((d) => d.rel.startsWith('Reunioes/')).length,
   };
 }

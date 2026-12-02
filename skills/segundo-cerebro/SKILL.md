@@ -1,6 +1,6 @@
 ---
 name: segundo-cerebro
-description: Aplica o método de segundo cérebro (capturar, organizar com PARA, destilar, expressar), conduz revisões diária e semanal e usa o vault THE-Memory de forma seletiva e segura, ligando notas entre si. Use quando o usuário disser "anota isso", "guarda na memória", "organiza minhas notas", "revisão da semana", "o que eu já sei sobre", "onde eu salvei" ou "liga essa nota com".
+description: Aplica o método de segundo cérebro (capturar, organizar com PARA, destilar, expressar), conduz revisões diária e semanal e usa a pasta de memória (vault) de forma seletiva e segura, ligando notas entre si. Use quando o usuário disser "anota isso", "guarda na memória", "organiza minhas notas", "revisão da semana", "o que eu já sei sobre", "onde eu salvei" ou "liga essa nota com".
 categoria: produtividade
 ---
 
@@ -62,9 +62,9 @@ Regras:
 - Quando uma referência inspira um conteúdo, ligue as duas.
 - Notas de padrão (ex.: "Padrões de gancho que funcionam") agregam links para várias evidências.
 
-## 5. Vault THE-Memory
+## 5. Pasta de memória (vault)
 
-Quando o vault THE-Memory estiver disponível (caminho definido em Configurações > Memória):
+Quando a pasta de memória estiver disponível (caminho definido em Configurações > Memória):
 1. **Leia seletivamente**, nesta ordem e só o necessário: `PROTOCOLO.md` (regras de escrita), `CONTEXTO.md` (contexto atual) e `INDICE.md` (onde está cada coisa).
 2. Abra apenas as sessões e notas pertinentes ao projeto atual. Não varra o vault inteiro nem colete notas de outros projetos.
 3. Ao registrar aprendizado ou decisão relevante, siga o formato do `PROTOCOLO.md`: identificador próprio, data, agente, projeto e fonte; fatos, mudanças verificadas, decisões, hipóteses e pendências separados. Preserve o histórico: acrescente, não apague.

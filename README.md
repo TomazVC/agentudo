@@ -11,7 +11,7 @@
    - **Linux:** `Agentudo-x.y.z.AppImage`
 3. Abra o instalador e siga os passos. O Windows pode mostrar o aviso “SmartScreen” porque o app ainda não tem assinatura digital. Nesse caso, clique em *Mais informações › Executar assim mesmo*.
 
-Na primeira vez, o Agentudo pede três coisas: seu nome, como ele vai pensar (sua conta do **Claude** ou do **ChatGPT**, ou uma chave de API) e a pasta do seu vault **THE-Memory**.
+Na primeira vez, o Agentudo pede três coisas: seu nome, como ele vai pensar (sua conta do **Claude** ou do **ChatGPT**, ou uma chave de API) e a pasta da sua memória (um vault do Obsidian ou qualquer pasta de notas; se não tiver, o Agentudo cria uma em Documentos/Agentudo/Memória).
 
 ### Atualizações
 
@@ -24,7 +24,7 @@ No macOS, como o app ainda não tem assinatura da Apple, o aviso abre a página 
 | Área | O que tem |
 |---|---|
 | **Conversar** | Um agente com ferramentas. Ele busca na memória, lê reuniões, mexe no calendário, analisa métricas, edita mídia e usa skills por conta própria |
-| **Memória** | Conecta ao **THE-Memory** (Obsidian) e lê `PROTOCOLO`, `CONTEXTO`, `INDICE`, `DECISOES` e `APRENDIZADOS` antes de começar. Busca por relevância, salva notas e registra checkpoints em `Codex/Sessoes` conforme o protocolo |
+| **Memória** | Usa a sua pasta de notas (por exemplo um vault do Obsidian) e lê `CONTEXTO`, `INDICE`, `DECISOES` e `APRENDIZADOS`, se existirem, antes de começar. Busca por relevância, salva notas e registra checkpoints em `Codex/Sessoes` conforme o protocolo |
 | **Calendário editorial** | Visão de mês, quadro (kanban) e lista; status de ideia até publicado; roteiro e legenda; envio para o Google Agenda ou o Outlook; notificações |
 | **Agenda e reuniões** | Google Agenda, Outlook, Teams, Gmail e Granola (cache local) |
 | **Marketing** | Top vídeos e carrosséis da semana (Instagram, Facebook, LinkedIn, YouTube, Metricool e CSV do Appfy, mLabs ou Reportei), com insights de por que performaram |

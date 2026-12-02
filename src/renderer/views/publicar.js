@@ -74,7 +74,7 @@ export default async function publicar(el, { ir }) {
       h('h3', { style: { margin: 0 } }, 'Publicar em'),
       h('button', { class: 'btn sm', onclick: () => formPerfil(rede, null, redesenhar) }, 'Adicionar perfil')));
     if (!lista.length) {
-      box.append(h('p', { class: 'small muted', style: { margin: 0 } }, `Nenhum perfil do ${REDES[rede]} ainda. Adicione um (ex.: “${REDES[rede]} Dani”, “${REDES[rede]} Vetra”).`));
+      box.append(h('p', { class: 'small muted', style: { margin: 0 } }, `Nenhum perfil do ${REDES[rede]} ainda. Adicione um (ex.: “${REDES[rede]} pessoal”, “${REDES[rede]} da empresa”).`));
       return;
     }
     if (lista.length > 1) box.append(h('p', { class: 'small muted', style: { margin: '0 0 6px' } }, 'Marque um ou mais perfis. O mesmo post vai para cada um.'));
@@ -103,7 +103,7 @@ export default async function publicar(el, { ir }) {
 
   function formPerfil(rede, p, depois) {
     modal((fechar) => {
-      const nome = input(p?.nome || '', { placeholder: `${REDES[rede]} Dani` });
+      const nome = input(p?.nome || '', { placeholder: `${REDES[rede]} da marca` });
       const campos = [field('Nome do perfil', nome, 'só para você reconhecer')];
       let ig = null, urn = null, tok = null;
       if (rede !== 'youtube') tok = h('input', { type: 'password', placeholder: p?.conectado ? 'já salvo (deixe vazio para manter)' : (rede === 'instagram' ? 'token de longa duração da Meta' : 'access token do LinkedIn') });

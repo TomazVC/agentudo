@@ -35,7 +35,7 @@ function connected() { return store.hasSecret('googleTokens'); }
 
 async function token() {
   let t = store.getSecret('googleTokens', true);
-  if (!t) throw new Error('Google não conectado. Vá em Conexões > Google.');
+  if (!t) throw new Error(store.hasSecret('googleTokens') ? 'Não consegui ler o acesso salvo do Google agora (a conexão continua salva). Clique em Atualizar em instantes.' : 'Google não conectado. Vá em Conexões > Google.');
   if (Date.now() > t.obtido_em + (t.expires_in - 120) * 1000) {
     t = await oauth.renovarSeguro('google', async () => {
       const atual = store.getSecret('googleTokens', true);

@@ -63,7 +63,7 @@ export default async function agenda(el, { ir }) {
         } else {
           nodes.push(avisoGranola('Entre com a sua conta do Granola para ver notas e transcrições aqui.'));
         }
-        nodes.push(h('hr'), h('h2', {}, 'Reuniões no THE-Memory'));
+        nodes.push(h('hr'), h('h2', {}, 'Reuniões na memória'));
         nodes.push(...(r.noVault.length ? r.noVault.map((m) => h('div', { class: 'li', style: { cursor: 'pointer' }, onclick: () => ver(m.id) }, icone('reuniao'), h('div', { class: 'grow' }, h('div', { class: 't' }, m.titulo), h('div', { class: 'd' }, m.id)))) : [h('p', { class: 'muted' }, 'Nenhuma reunião no vault.')]));
         set(...nodes);
       } else if (aba === 'emails') {

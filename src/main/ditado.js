@@ -1,5 +1,6 @@
 // Mensagem de voz no chat: recebe o áudio gravado na interface e devolve o texto.
-// Usa o Whisper (chave da OpenAI) ou o Scribe (chave da ElevenLabs), o que estiver configurado.
+// Usa o Whisper (chave da OpenAI) ou o Scribe (chave da ElevenLabs), o que estiver configurado;
+// sem chave nenhuma, transcreve no próprio computador com o Whisper local.
 const store = require('./store');
 
 async function transcrever(bytes, mime = 'audio/webm') {
@@ -29,7 +30,17 @@ async function transcrever(bytes, mime = 'audio/webm') {
     if (!r.ok) throw new Error(`Transcrição (ElevenLabs): ${j.detail?.message || j.detail || r.status}`);
     return { texto: String(j.text || '').trim(), via: 'ElevenLabs Scribe' };
   }
-  throw new Error('Para mandar mensagens de voz, adicione a chave da OpenAI (Configurações > Inteligência) ou da ElevenLabs (Configurações > Voz). Elas transformam o áudio em texto.');
+  // Sem chave: Whisper local (o modelo é baixado uma vez para a pasta de dados do Agentudo).
+  const fs = require('fs');
+  const os = require('os');
+  const path = require('path');
+  const tmp = path.join(os.tmpdir(), `agentudo-voz-${Date.now()}-${Math.random().toString(36).slice(2)}.${ext}`);
+  fs.writeFileSync(tmp, buf);
+  try {
+    const local = require('./transcricao-local');
+    const r = await local.transcreverLocal(tmp, { idioma: 'pt' });
+    return { texto: String(r.texto || '').trim(), via: 'Whisper local' };
+  } finally { fs.rm(tmp, { force: true }, () => {}); }
 }
 
 module.exports = { transcrever };

@@ -56,7 +56,7 @@ export default async function referencias(el, { ir }) {
   // Caixa simples para digitar o nome de uma pasta.
   function pedirNome(titulo, inicial = '') {
     return new Promise((res) => {
-      const campo = input(inicial, { placeholder: 'Ex.: Reels Vetra, Concorrentes, Hooks', maxlength: 60 });
+      const campo = input(inicial, { placeholder: 'Ex.: Reels da marca, Concorrentes, Ganchos', maxlength: 60 });
       let feito = false;
       const ok = (f) => { const v = campo.value.trim(); if (!v) return toast('Dê um nome para a pasta', 'err'); feito = true; f(); res(v); };
       modal((f) => {

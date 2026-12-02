@@ -1,5 +1,5 @@
 // Calendário editorial local (JSON). Pode ser espelhado no Google Agenda / Outlook pelas integrações.
-// Vários calendários (ex.: "LinkedIn THE", "Instagram Dani"): cada item pertence a um calendário (calendarioId).
+// Vários calendários (ex.: um por perfil, marca ou cliente): cada item pertence a um calendário (calendarioId).
 // Arquivos: calendario.json (itens, formato antigo preservado) e calendarios.json (lista de calendários).
 const crypto = require('crypto');
 const store = require('./store');
@@ -10,12 +10,9 @@ const CANAIS = ['instagram', 'linkedin', 'facebook', 'youtube', 'tiktok', 'blog'
 // Paleta neutra de cores suaves para os calendários.
 const CORES = ['#8fa8c8', '#c49a8c', '#93b59a', '#c9b37e', '#a79cc6', '#86b8b3', '#c79fb6', '#a5a097'];
 
+// Instalação nova: começa com um calendário neutro; a pessoa cria os seus (ex.: um por perfil ou cliente).
 const PADRAO = [
-  { id: 'linkedin-the', nome: 'LinkedIn THE', cor: CORES[0], canal: 'linkedin' },
-  { id: 'instagram-dani', nome: 'Instagram Dani', cor: CORES[1], canal: 'instagram' },
-  { id: 'linkedin-dani', nome: 'LinkedIn Dani', cor: CORES[2], canal: 'linkedin' },
-  { id: 'instagram-vetra', nome: 'Instagram Vetra', cor: CORES[3], canal: 'instagram' },
-  { id: 'criativos-vetra-w', nome: 'Criativos Vetra e W (tráfego pago)', cor: CORES[4], canal: '' },
+  { id: 'geral', nome: 'Geral', cor: CORES[0], canal: '' },
 ];
 const GERAL = { id: 'geral', nome: 'Geral', cor: CORES[7], canal: '' };
 const CAMPOS_DERIVADOS = ['calendarioNome', 'calendarioCor'];

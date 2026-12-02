@@ -1,4 +1,4 @@
-// Estúdio de mídia: presets de edição de vídeo (ffmpeg) e imagem (sharp), transcrição (Whisper)
+// Estúdio de mídia: presets de edição de vídeo (ffmpeg) e imagem (sharp), transcrição (Whisper: API ou local)
 // e análise de vídeos de referência (quadros + transcrição + ritmo de cortes → playbook salvo na memória).
 const fs = require('fs');
 const os = require('os');
@@ -49,7 +49,7 @@ const LOUD = 'loudnorm=I=-14:TP=-1.5:LRA=11';
 const VIDEO_PRESETS = {
   'reels-vertical': { nome: 'Reels / Shorts / TikTok (9:16)', ocasiao: 'Transformar vídeo horizontal em vertical com corte central, áudio normalizado.', opcoes: [] },
   'corte-podcast': { nome: 'Corte de podcast', ocasiao: 'Recortar um trecho (início/fim), vertical, voz equalizada e normalizada.', opcoes: ['inicio', 'fim'] },
-  'legenda-queimada': { nome: 'Legenda queimada (automática)', ocasiao: 'Transcreve com Whisper e grava legenda grande e legível no vídeo.', opcoes: [] },
+  'legenda-queimada': { nome: 'Legenda queimada (automática)', ocasiao: 'Transcreve a fala (Whisper, funciona até sem chave de API) e grava legenda grande e legível no vídeo.', opcoes: [] },
   'remover-silencios': { nome: 'Remover silêncios', ocasiao: 'Corta pausas longas — ótimo para vídeos falados e aulas.', opcoes: ['limiarDb'] },
   'tutorial-acelerado': { nome: 'Tutorial acelerado', ocasiao: 'Acelera (1,25×) mantendo o tom da voz, reduz ruído.', opcoes: ['velocidade'] },
   'teaser': { nome: 'Teaser', ocasiao: 'Primeiros segundos com fade in/out para chamada.', opcoes: ['duracao'] },
@@ -77,13 +77,14 @@ async function aplicarPresetVideo({ arquivo, preset, opcoes = {} }, onProgress) 
       break;
     }
     case 'legenda-queimada': {
-      const tr = await transcrever({ arquivo, formato: 'srt' });
+      const tr = await transcrever({ arquivo, formato: 'srt' }, (p) => onProgress?.(Math.round(p / 2)));
+      if (!tr.texto) throw new Error('Não encontrei fala no vídeo para legendar.');
       const dir = path.dirname(tr.srt);
       out = saida(arquivo, 'legendado', 'mp4');
       const estilo = "FontName=Arial,FontSize=13,Bold=1,PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,BorderStyle=1,Outline=2,Shadow=0,Alignment=2,MarginV=60";
       args = ['-y', '-i', arquivo, '-vf', `subtitles=${path.basename(tr.srt)}:force_style='${estilo}'`, ...H264, out];
-      await run(FFMPEG, args, { cwd: dir, onProgress, duracao: info.duracao });
-      return { saida: out, legenda: tr.srt };
+      await run(FFMPEG, args, { cwd: dir, onProgress: onProgress && ((p) => onProgress(50 + Math.round(p / 2))), duracao: info.duracao });
+      return { saida: out, legenda: tr.srt, transcricao: tr.via };
     }
     case 'remover-silencios': {
       out = saida(arquivo, 'sem-silencio', 'mp4');
@@ -191,16 +192,17 @@ async function aplicarPresetImagem({ arquivo, preset, opcoes = {} }) {
   }
 }
 
-// ---------------- transcrição (Whisper via OpenAI) ----------------
+// ---------------- transcrição ----------------
+// Ordem: chave da OpenAI (Whisper API) > chave da ElevenLabs (Scribe) > Whisper local (sem chave, roda no computador).
 async function extrairAudio(arquivo) {
   const tmp = path.join(os.tmpdir(), `agentudo-${crypto.randomUUID()}.mp3`);
   await run(FFMPEG, ['-y', '-i', arquivo, '-vn', '-ac', '1', '-ar', '16000', '-b:a', '48k', tmp]);
   return tmp;
 }
 
-async function transcrever({ arquivo, formato = 'text', idioma = 'pt' }) {
-  const key = store.getSecret('openaiKey');
-  if (!key) throw new Error('Transcrição usa o Whisper da OpenAI: adicione a chave da OpenAI em Configurações > Inteligência.');
+function caminhoSrt(arquivo) { return path.join(path.dirname(saida(arquivo, 'x')), `${path.basename(arquivo, path.extname(arquivo))}.srt`); }
+
+async function transcreverOpenAI({ arquivo, formato, idioma, key }) {
   const audio = await extrairAudio(arquivo);
   try {
     if (fs.statSync(audio).size > 24.5 * 1024 * 1024) throw new Error('Áudio longo demais para uma única transcrição (limite ~25 MB / ~70 min). Corte o vídeo antes.');
@@ -213,13 +215,61 @@ async function transcrever({ arquivo, formato = 'text', idioma = 'pt' }) {
     const text = await r.text();
     if (!r.ok) throw new Error(`Whisper: ${text.slice(0, 300)}`);
     if (formato === 'srt') {
-      const srt = path.join(path.dirname(saida(arquivo, 'x')), `${path.basename(arquivo, path.extname(arquivo))}.srt`);
+      const srt = caminhoSrt(arquivo);
       fs.writeFileSync(srt, text, 'utf8');
-      return { srt, texto: text.replace(/^\d+\s*$|^[\d:,]+ --> [\d:,]+$/gm, '').replace(/\n{2,}/g, '\n').trim() };
+      return { srt, texto: text.replace(/^\d+\s*$|^[\d:,]+ --> [\d:,]+$/gm, '').replace(/\n{2,}/g, '\n').trim(), via: 'OpenAI Whisper' };
     }
     const j = JSON.parse(text);
-    return { texto: j.text, segmentos: (j.segments || []).map((s) => ({ inicio: s.start, fim: s.end, texto: s.text })) };
+    return { texto: j.text, segmentos: (j.segments || []).map((s) => ({ inicio: s.start, fim: s.end, texto: s.text })), via: 'OpenAI Whisper' };
   } finally { fs.rm(audio, { force: true }, () => {}); }
+}
+
+// ElevenLabs Scribe: devolve palavras com tempo; viram trechos para o SRT.
+async function transcreverElevenLabs({ arquivo, idioma, key }) {
+  const audio = await extrairAudio(arquivo);
+  try {
+    const fd = new FormData();
+    fd.append('file', new Blob([fs.readFileSync(audio)], { type: 'audio/mpeg' }), 'audio.mp3');
+    fd.append('model_id', 'scribe_v1');
+    fd.append('language_code', idioma === 'pt' ? 'por' : idioma);
+    const r = await fetch('https://api.elevenlabs.io/v1/speech-to-text', { method: 'POST', headers: { 'xi-api-key': key }, body: fd });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(`Transcrição (ElevenLabs): ${j.detail?.message || j.detail || r.status}`);
+    const palavras = (j.words || []).filter((w) => w.type === 'word' && String(w.text || '').trim());
+    const segmentos = palavras.map((w) => ({ inicio: w.start, fim: w.end, texto: String(w.text).trim() }));
+    return { texto: String(j.text || '').trim(), segmentos, via: 'ElevenLabs Scribe' };
+  } finally { fs.rm(audio, { force: true }, () => {}); }
+}
+
+/**
+ * Transcreve áudio/vídeo. Sem chave de API, usa o Whisper local (o modelo é baixado uma vez).
+ * formato 'text' -> { texto, segmentos: [{inicio, fim, texto}] }; formato 'srt' -> { srt (caminho), texto }.
+ * onProgress (opcional) recebe 0-100 durante a transcrição local.
+ */
+async function transcrever({ arquivo, formato = 'text', idioma = 'pt' }, onProgress = () => {}) {
+  if (!arquivo || !fs.existsSync(arquivo)) throw new Error('Arquivo de áudio/vídeo não encontrado.');
+  const openai = store.getSecret('openaiKey');
+  if (openai) return transcreverOpenAI({ arquivo, formato, idioma, key: openai });
+  const local = require('./transcricao-local');
+  let r;
+  const eleven = store.getSecret('elevenlabsKey');
+  if (eleven) r = await transcreverElevenLabs({ arquivo, idioma, key: eleven });
+  else {
+    let ultimo = -1;
+    const avisar = (v) => { if (v > ultimo) { ultimo = v; onProgress(v); } };
+    r = await local.transcreverLocal(arquivo, {
+      idioma,
+      // 0-40: download do modelo (só na primeira vez); 45: transcrevendo
+      onProgress: (p) => avisar(p.fase === 'baixando' ? Math.min(40, Math.round(p.pct * 0.4)) : 45),
+    });
+    r.via = `Whisper local (${local.modelo()})`;
+  }
+  if (formato === 'srt') {
+    const srt = caminhoSrt(arquivo);
+    fs.writeFileSync(srt, local.montarSrt(r.segmentos), 'utf8');
+    return { srt, texto: r.texto, via: r.via };
+  }
+  return { texto: r.texto, segmentos: r.segmentos, via: r.via };
 }
 
 // ---------------- análise de vídeo de referência ----------------
@@ -239,7 +289,7 @@ async function analisarReferencia({ arquivo, contexto = '' }, onProgress = () =>
   const quadros = fs.readdirSync(dir).filter((f) => f.endsWith('.jpg')).sort().map((f) => fs.readFileSync(path.join(dir, f)).toString('base64'));
   onProgress(50);
   let transcricao = '';
-  if (info.temAudio && store.hasSecret('openaiKey')) { try { transcricao = (await transcrever({ arquivo })).texto; } catch (e) { transcricao = `(transcrição indisponível: ${e.message})`; } }
+  if (info.temAudio) { try { transcricao = (await transcrever({ arquivo })).texto; } catch (e) { transcricao = `(transcrição indisponível: ${e.message})`; } }
   onProgress(70);
   const cpm = info.duracao ? (cortes.length / (info.duracao / 60)).toFixed(1) : '0';
   const prompt = `Você está estudando um vídeo de referência para aprender por que ele funciona e como replicar a técnica (sem copiar o conteúdo).

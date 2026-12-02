@@ -1,7 +1,7 @@
 {
   "name": "agentudo",
   "productName": "Agentudo",
-  "version": "1.5.1",
+  "version": "1.6.0",
   "description": "Agentudo — seu segundo cérebro no desktop: memória, agenda, conteúdo, marketing e mídia num só lugar.",
   "main": "src/main/main.js",
   "author": "TomazVC",
@@ -31,13 +31,16 @@
       "skills/**/*",
       "skills-registry.json",
       "build/icon.png",
-      "package.json"
+      "package.json",
+      "!node_modules/onnxruntime-web/**",
+      "!node_modules/@huggingface/transformers/dist/{*.map,*.wasm,ort-wasm*,transformers.js,transformers.min.js,transformers.web.js,transformers.web.min.js}"
     ],
     "asarUnpack": [
       "node_modules/ffmpeg-static/**",
       "node_modules/ffprobe-static/**",
       "node_modules/sharp/**",
-      "node_modules/@img/**"
+      "node_modules/@img/**",
+      "node_modules/onnxruntime-node/**"
     ],
     "publish": [
       {
@@ -57,7 +60,12 @@
         }
       ],
       "icon": "build/icon.png",
-      "artifactName": "Agentudo-Setup-${version}.${ext}"
+      "artifactName": "Agentudo-Setup-${version}.${ext}",
+      "files": [
+        "!node_modules/onnxruntime-node/bin/napi-v3/linux/**",
+        "!node_modules/onnxruntime-node/bin/napi-v3/darwin/**",
+        "!node_modules/onnxruntime-node/bin/napi-v3/win32/arm64/**"
+      ]
     },
     "nsis": {
       "oneClick": false,
@@ -73,7 +81,11 @@
       ],
       "icon": "build/icon.png",
       "category": "public.app-category.productivity",
-      "artifactName": "Agentudo-${version}-${arch}.${ext}"
+      "artifactName": "Agentudo-${version}-${arch}.${ext}",
+      "files": [
+        "!node_modules/onnxruntime-node/bin/napi-v3/win32/**",
+        "!node_modules/onnxruntime-node/bin/napi-v3/linux/**"
+      ]
     },
     "linux": {
       "target": [
@@ -81,11 +93,17 @@
       ],
       "icon": "build/icon.png",
       "category": "Office",
-      "artifactName": "Agentudo-${version}.${ext}"
+      "artifactName": "Agentudo-${version}.${ext}",
+      "files": [
+        "!node_modules/onnxruntime-node/bin/napi-v3/win32/**",
+        "!node_modules/onnxruntime-node/bin/napi-v3/darwin/**",
+        "!node_modules/onnxruntime-node/bin/napi-v3/linux/arm64/**"
+      ]
     }
   },
   "dependencies": {
     "@fontsource/nunito": "^5.1.0",
+    "@huggingface/transformers": "^3.8.1",
     "adm-zip": "^0.5.16",
     "docx": "^9.16.2",
     "electron-updater": "^6.3.9",
@@ -102,6 +120,13 @@
   "allowScripts": {
     "electron@33.4.11": true,
     "ffmpeg-static@5.3.0": true,
-    "sharp@0.33.5": true
+    "sharp@0.33.5": true,
+    "onnxruntime-node@1.21.0": false,
+    "protobufjs@7.6.6": false
+  },
+  "overrides": {
+    "@huggingface/transformers": {
+      "sharp": "$sharp"
+    }
   }
 }

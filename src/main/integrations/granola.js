@@ -1,4 +1,4 @@
-// Granola: lê o cache local do app Granola (somente leitura) e as reuniões já organizadas no THE-Memory.
+// Granola: lê o cache local do app Granola (somente leitura) e as reuniões já organizadas na memória.
 const fs = require('fs');
 const path = require('path');
 const os = require('os');

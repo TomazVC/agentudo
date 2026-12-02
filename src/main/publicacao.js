@@ -127,7 +127,7 @@ function salvarPerfil(dados = {}) {
   const rede = atual ? atual.rede : String(dados.rede || '').toLowerCase();
   if (!REDES[rede]) throw new Error('Rede inválida (use Instagram, LinkedIn ou YouTube).');
   const nome = String(dados.nome || '').trim();
-  if (!nome) throw new Error(`Dê um nome ao perfil (ex.: ${REDES[rede]} Dani).`);
+  if (!nome) throw new Error(`Dê um nome ao perfil (ex.: ${REDES[rede]} da marca).`);
   const campos = { nome };
   if (rede === 'instagram') {
     const ig = String(dados.igUserId || '').trim();

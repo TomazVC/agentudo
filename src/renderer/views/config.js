@@ -42,11 +42,12 @@ export default async function config(el, { params }) {
         h('h3', { style: { margin: '18px 0 4px' } }, 'Entrar com a conta'),
         h('p', { class: 'small muted', style: { marginTop: 0 } }, 'Usa a assinatura que você já paga. Funciona por meio do app oficial de linha de comando de cada empresa, instalado neste computador.'),
         await cartoesContas({ atual: () => atual, escolher: async (m) => { atual = m; prov.value = m; await set({ provider: m }); } }),
+        opt('Modo avançado', 'A IA pode usar o terminal e arquivos na pasta de projetos, como o Claude Code (vale para "Entrar com a conta"). A pasta fica em Configurações › Pastas › Projetos.', sw(c.ia?.modoAvancado, (v) => set({ ia: { modoAvancado: v } }))),
         h('details', { style: { marginTop: '18px' }, open: c.provider === 'claude' || c.provider === 'openai' },
           h('summary', { style: { fontWeight: 700, cursor: 'pointer' } }, 'Usar chave de API'),
           chave('anthropicKey', 'Chave do Claude', c.segredos.anthropicKey, 'console.anthropic.com › API Keys'),
           opt('Modelo do Claude', 'Ex.: claude-sonnet-5-5 (rápido) ou claude-opus-5-5 (mais capaz).', h('div', { style: { width: '260px' } }, mc)),
-          chave('openaiKey', 'Chave do ChatGPT (OpenAI)', c.segredos.openaiKey, 'platform.openai.com › API keys. Também usada para transcrição (Whisper) e vozes prontas, mesmo quando você entra com a conta.'),
+          chave('openaiKey', 'Chave do ChatGPT (OpenAI)', c.segredos.openaiKey, 'platform.openai.com › API keys. Opcional para transcrição: sem chave, o Agentudo transcreve no próprio computador.'),
           opt('Modelo do ChatGPT', 'Ex.: gpt-5 ou gpt-5-mini.', h('div', { style: { width: '260px' } }, mo))),
         opt('Testar conexão', 'Envia uma mensagem curta para conferir.', h('button', { class: 'btn', onclick: async () => { const r = await tentar(() => api('ia.testar')); if (r) toast(`Funcionando: ${(MODOS.find(([k]) => k === r.provedor) || [0, r.provedor])[1]}`); } }, 'Testar')),
       );
@@ -63,7 +64,7 @@ export default async function config(el, { params }) {
           h('div', { class: 'stack', style: { marginTop: '10px' } },
             h('div', { class: 'grid g2' }, field('Nome', nome), field('Cargo', cargo)),
             field('Descrição curta', desc),
-            field('Prompt (instruções do agente)', prompt, 'Todos os agentes já recebem o contexto do negócio (THE-Memory) e as ferramentas do Agentudo.'),
+            field('Prompt (instruções do agente)', prompt, 'Todos os agentes já recebem o contexto do negócio (memória) e as ferramentas do Agentudo.'),
             h('div', { class: 'row' },
               h('button', { class: 'btn pri sm', onclick: async () => { const r = await tentar(() => api('agentes.salvar', { id: a.id, nome: nome.value, cargo: cargo.value, descricao: desc.value, prompt: prompt.value }), 'Agente salvo'); if (r) render(); } }, 'Salvar'),
               a.id ? h('button', { class: 'btn sm', onclick: async () => { await tentar(() => api('agentes.restaurar', a.id), 'Padrão restaurado'); render(); } }, 'Restaurar padrão') : null,
@@ -99,7 +100,7 @@ export default async function config(el, { params }) {
       const vp = input(c.vaultPath);
       const pn = input(c.pastaNotas);
       corpo.append(
-        opt('Vault THE-Memory', st.disponivel ? `Conectado · ${st.notas} notas indexadas` : 'Pasta não encontrada', h('div', { class: 'row', style: { width: '460px', flexWrap: 'nowrap' } }, vp,
+        opt('Pasta de memória', st.disponivel ? `Conectado · ${st.notas} notas indexadas` : 'Pasta não encontrada', h('div', { class: 'row', style: { width: '460px', flexWrap: 'nowrap' } }, vp,
           h('button', { class: 'btn', onclick: async () => { const p = await api('sistema.escolherPasta'); if (p) vp.value = p; } }, 'Escolher'),
           h('button', { class: 'btn pri', onclick: async () => { await set({ vaultPath: vp.value.trim() }); await api('memoria.reindex'); toast('Memória conectada'); render(); } }, 'Salvar'))),
         opt('Pasta das notas do Agentudo', 'Subpasta do vault onde salvo notas, roteiros e referências.', h('div', { style: { width: '220px' } }, pn)),
@@ -128,7 +129,7 @@ export default async function config(el, { params }) {
         P('criarEventosAgenda', 'Criar eventos na agenda', 'Google Agenda e Outlook (com confirmação).'),
         P('enviarEmails', 'Enviar e-mails', 'Gmail e Outlook (com confirmação).'),
         P('publicarRedes', 'Publicar nas redes', 'Instagram, Facebook, LinkedIn e YouTube (com confirmação).'),
-        P('registrarCheckpoints', 'Registrar checkpoints na THE-Memory', 'Grava em Codex/Sessoes conforme o protocolo (com confirmação).'),
+        P('registrarCheckpoints', 'Registrar checkpoints na memória', 'Grava um resumo da sessão na pasta de memória (com confirmação).'),
         P('claudeDesktop', 'Conexão com o Claude Desktop / Claude Code', 'Permite que o Claude consulte o Agentudo via MCP.'),
       );
     } else if (aba === 'voz') {

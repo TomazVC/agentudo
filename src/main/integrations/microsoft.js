@@ -57,7 +57,7 @@ function connected() { return store.hasSecret('msTokens'); }
 
 async function token() {
   let t = store.getSecret('msTokens', true);
-  if (!t) throw new Error('Microsoft 365 não conectado. Vá em Conexões.');
+  if (!t) throw new Error(store.hasSecret('msTokens') ? 'Não consegui ler o acesso salvo da Microsoft agora (a conexão continua salva). Clique em Atualizar em instantes; se repetir, me envie o arquivo conexoes.log da pasta de dados.' : 'Microsoft 365 não conectado. Vá em Conexões.');
   if (Date.now() > t.obtido_em + (t.expires_in - 120) * 1000) {
     t = await oauth.renovarSeguro('microsoft', async () => {
       const atual = store.getSecret('msTokens', true); // pode já ter sido renovado por outra chamada

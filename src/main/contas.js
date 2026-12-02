@@ -164,13 +164,40 @@ function pastaTrabalho() {
   return d;
 }
 
+// ---------- modo avançado (como o Claude Code): terminal e arquivos na pasta de projetos ----------
+function modoAvancadoLigado() { return Boolean(store.getSettings().ia?.modoAvancado); }
+
+// Pastas de skills que o CLI pode ler (scripts e referências das skills do Agentudo).
+function pastasSkills() {
+  return [path.join(store.DATA_DIR, 'skills'), path.join(__dirname, '..', '..', 'skills')]
+    .map((d) => d.replace('app.asar' + path.sep, 'app.asar.unpacked' + path.sep))
+    .filter((d) => { try { return fs.statSync(d).isDirectory(); } catch { return false; } });
+}
+
+// Pastas extras liberadas no modo avançado: saídas escolhidas pelo usuário + skills + pasta das imagens anexadas.
+function pastasExtras() {
+  const p = store.getSettings().pastas || {};
+  for (const d of [p.video, p.imagem]) if (d) { try { fs.mkdirSync(d, { recursive: true }); } catch {} }
+  const lista = [p.video, p.imagem, ...pastasSkills(), pastaTrabalho()].filter(Boolean).map((d) => path.resolve(d));
+  return [...new Set(lista)].filter((d) => fs.existsSync(d));
+}
+
+// Ferramentas nativas do Claude Code liberadas no modo avançado (no -p, o que não está aqui é negado).
+const FERRAMENTAS_AVANCADAS = ['Bash', 'PowerShell', 'Read', 'Write', 'Edit', 'MultiEdit', 'NotebookEdit', 'Glob', 'Grep', 'LS', 'Skill', 'TodoWrite', 'WebFetch', 'WebSearch'];
+
 /**
  * Envia um pedido ao CLI logado. Com `ferramentas`, o CLI usa as ferramentas do Agentudo pela ponte.
+ * Com `avancado` (padrão: configuração ia.modoAvancado; só vale junto com `ferramentas`), o CLI também pode
+ * usar o terminal e ler/escrever arquivos, trabalhando na pasta de projetos (pastas.projetos).
  * @returns {Promise<string>} resposta final em texto
  */
-async function perguntar(modo, { prompt, imagens = [], ferramentas = false, onEvent = () => {} }) {
+async function perguntar(modo, { prompt, imagens = [], ferramentas = false, onEvent = () => {}, avancado } = {}) {
   const cmd = comando(modo);
   if (!cmd) throw new Error(`${CLIS[modo].nome} não está instalado. Veja Configurações > Inteligência.`);
+  const av = Boolean(ferramentas && (avancado ?? modoAvancadoLigado()));
+  const cwd = av ? pastaProjetos() : null;
+  const extras = av ? pastasExtras() : [];
+  const timeoutMs = (av ? 45 : 15) * 60 * 1000;
   const dir = pastaTrabalho();
   const id = crypto.randomBytes(6).toString('hex');
   const arquivosImg = imagens.map((b, i) => { const f = path.join(dir, `img-${id}-${i}.jpg`); fs.writeFileSync(f, Buffer.from(b, 'base64')); return f; });
@@ -187,10 +214,14 @@ async function perguntar(modo, { prompt, imagens = [], ferramentas = false, onEv
         args.push('--mcp-config', cfg);
         permitir.push('mcp__agentudo');
       }
-      if (arquivosImg.length) permitir.push('Read');
-      if (permitir.length) args.push('--allowedTools', permitir.join(','));
+      if (av) {
+        permitir.push(...FERRAMENTAS_AVANCADAS);
+        args.push('--permission-mode', 'acceptEdits');
+        if (extras.length) args.push('--add-dir', ...extras);
+      } else if (arquivosImg.length) permitir.push('Read');
+      if (permitir.length) args.push('--allowedTools', [...new Set(permitir)].join(','));
       const texto = arquivosImg.length ? `${prompt}\n\nImagens para analisar (leia com a ferramenta Read):\n${arquivosImg.join('\n')}` : prompt;
-      const out = await rodar(cmd, args, texto, { cwd: dir });
+      const out = await rodar(cmd, args, texto, { cwd: cwd || dir, timeoutMs });
       let j; try { j = JSON.parse(out.trim().split('\n').pop()); } catch { return out.trim(); }
       if (j.is_error) throw new Error(`Claude: ${j.result || j.subtype || 'erro'}`);
       return String(j.result || '').trim();
@@ -198,7 +229,10 @@ async function perguntar(modo, { prompt, imagens = [], ferramentas = false, onEv
     // Codex (conta do ChatGPT)
     const saida = path.join(dir, `resp-${id}.txt`);
     temp.push(saida);
-    const args = ['exec', '--skip-git-repo-check', '--ephemeral', '-s', 'read-only', '-C', dir, '-o', saida, '-c', 'approval_policy="never"'];
+    const args = av
+      ? ['exec', '--skip-git-repo-check', '--ephemeral', '-s', 'workspace-write', '-C', cwd, ...extras.flatMap((d) => ['--add-dir', d]),
+        '-c', 'sandbox_workspace_write.network_access=true', '-o', saida, '-c', 'approval_policy="never"']
+      : ['exec', '--skip-git-repo-check', '--ephemeral', '-s', 'read-only', '-C', dir, '-o', saida, '-c', 'approval_policy="never"'];
     if (ponte) {
       const e = entradaMcp(ponte);
       const lit = (s) => `'${String(s).replace(/'/g, '')}'`; // string literal TOML (sem escapes)
@@ -209,7 +243,7 @@ async function perguntar(modo, { prompt, imagens = [], ferramentas = false, onEv
     }
     for (const f of arquivosImg) args.push('-i', f);
     args.push('-');
-    await rodar(cmd, args, prompt, { cwd: dir });
+    await rodar(cmd, args, prompt, { cwd: cwd || dir, timeoutMs });
     return fs.readFileSync(saida, 'utf8').trim();
   } finally {
     ponte?.fechar();
@@ -217,13 +251,27 @@ async function perguntar(modo, { prompt, imagens = [], ferramentas = false, onEv
   }
 }
 
+function instrucoesAvancado() {
+  let ffmpeg = '';
+  try { ffmpeg = require('./media').FFMPEG; } catch {}
+  const p = store.getSettings().pastas || {};
+  const skills = pastasSkills();
+  return [
+    'Use as ferramentas do servidor MCP "agentudo" (memória, calendário, agenda, marketing, mídia, voz, publicação e skills) sempre que servirem: editar_video, editar_imagem, transcrever e os presets de mídia já fazem cortes, formatos e legendas automáticas (a transcrição funciona sem chave de API).',
+    `Modo avançado ligado: você também pode usar o terminal e ler, criar e editar arquivos, como o Claude Code, para o que as ferramentas do Agentudo não cobrem (scripts, bibliotecas, conversões, automações). Sua pasta de trabalho é ${pastaProjetos()}.`,
+    ffmpeg ? `O ffmpeg já vem com o Agentudo: ${ffmpeg}` : '',
+    `Salve os resultados ${p.video || p.imagem ? `nas pastas de saída do usuário (vídeo: ${p.video || 'padrão'}; imagem: ${p.imagem || 'padrão'}) ou ` : ''}na pasta de trabalho e diga o caminho final. Nunca apague nem sobrescreva os arquivos originais do usuário e não mexa em nada fora dessas pastas sem pedido claro.`,
+    `Skills do Agentudo: carregue as instruções com a ferramenta usar_skill do MCP "agentudo" e siga-as.${skills.length ? ` Os arquivos e scripts das skills ficam em: ${skills.join(' ; ')}.` : ''}`,
+  ].filter(Boolean).join('\n');
+}
+
 // Junta o histórico da conversa num único pedido (o CLI roda uma vez por mensagem).
-function montarPedido(system, historico) {
+function montarPedido(system, historico, { avancado = modoAvancadoLigado() } = {}) {
   const linhas = historico.slice(0, -1).map((m) => `${m.role === 'user' ? 'Usuário' : 'Agentudo'}: ${typeof m.content === 'string' ? m.content : JSON.stringify(m.content)}`);
   const ultima = historico[historico.length - 1];
   return [
     '<instrucoes_do_agentudo>', system,
-    'Use as ferramentas do servidor MCP "agentudo" (memória, calendário, agenda, marketing, mídia, voz, publicação e skills). Não use arquivos locais nem comandos de terminal.',
+    avancado ? instrucoesAvancado() : 'Use as ferramentas do servidor MCP "agentudo" (memória, calendário, agenda, marketing, mídia, voz, publicação e skills). Para carregar uma skill do Agentudo, use a ferramenta usar_skill. Não use arquivos locais nem comandos de terminal.',
     '</instrucoes_do_agentudo>',
     linhas.length ? `\n<conversa_ate_agora>\n${linhas.join('\n\n').slice(-60000)}\n</conversa_ate_agora>` : '',
     `\nMensagem atual do usuário:\n${typeof ultima?.content === 'string' ? ultima.content : JSON.stringify(ultima?.content)}`,
@@ -253,4 +301,4 @@ function rodarSkillNoClaudeCode(nome, pasta) {
   return { pasta: cwd, copiada: destino, mensagem: `Abri o Claude Code com /${nome} em ${cwd}. Coloque seus arquivos nessa pasta e siga as instruções no terminal.` };
 }
 
-module.exports = { CLIS, status, abrirLogin, abrirTerminal, perguntar, montarPedido, comando, rodarSkillNoClaudeCode, pastaProjetos };
+module.exports = { CLIS, status, abrirLogin, abrirTerminal, perguntar, montarPedido, comando, rodarSkillNoClaudeCode, pastaProjetos, modoAvancadoLigado };

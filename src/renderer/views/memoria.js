@@ -8,7 +8,7 @@ export default async function memoria(el, { ir }) {
   let aba = 'recentes';
 
   el.append(
-    pageHead('Memória', st.disponivel ? `THE-Memory conectado · ${st.notas} notas · ${st.reunioes} reuniões · ${st.sessoes} sessões` : 'Vault THE-Memory não encontrado — ajuste em Configurações.',
+    pageHead('Memória', st.disponivel ? `Memória conectada · ${st.notas} notas · ${st.reunioes} reuniões · ${st.sessoes} sessões` : 'Pasta de memória não encontrada — ajuste em Configurações.',
       h('button', { class: 'btn', onclick: async () => { await tentar(() => api('memoria.reindex'), 'Memória reindexada'); ir('memoria'); } }, '↻ Reindexar'),
       h('button', { class: 'btn', onclick: () => checkpoint() }, 'Checkpoint'),
       h('button', { class: 'btn pri', onclick: () => novaNota() }, '+ Nova nota')),
@@ -71,7 +71,7 @@ export default async function memoria(el, { ir }) {
     const campos = { titulo: input('', { placeholder: 'Ex.: Planejamento de conteúdo de dezembro' }), projeto: input('Agentudo — segundo cérebro') };
     const areas = Object.fromEntries(['aprendido', 'alterado', 'decisoes', 'hipoteses', 'pendencias', 'referencias'].map((k) => [k, h('textarea', { rows: 3, placeholder: 'Um item por linha' })]));
     const rot = { aprendido: 'Aprendido / fatos confirmados', alterado: 'Alterado e verificado', decisoes: 'Decisões', hipoteses: 'Hipóteses', pendencias: 'Pendências', referencias: 'Referências' };
-    modal((fechar) => [h('h2', {}, 'Registrar checkpoint na THE-Memory'), h('p', { class: 'muted small' }, 'Segue o PROTOCOLO.md: grava em Codex/Sessoes e atualiza o índice. Nunca inclua senhas ou tokens.'),
+    modal((fechar) => [h('h2', {}, 'Registrar checkpoint na memória'), h('p', { class: 'muted small' }, 'Grava um resumo da sessão na pasta de memória e atualiza o índice, se houver. Nunca inclua senhas ou tokens.'),
       h('div', { class: 'stack' }, field('Título', campos.titulo), field('Projeto', campos.projeto), ...Object.entries(areas).map(([k, a]) => field(rot[k], a))),
       h('div', { class: 'row', style: { justifyContent: 'flex-end', marginTop: '14px' } }, h('button', { class: 'btn', onclick: fechar }, 'Cancelar'),
         h('button', { class: 'btn pri', onclick: async () => {
