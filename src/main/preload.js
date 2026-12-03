@@ -7,7 +7,7 @@ contextBridge.exposeInMainWorld('agentudo', {
     return r ? r.__ok : r;
   },
   on(canal, fn) {
-    const ok = ['progresso', 'chat-evento', 'navegar', 'atualizacao'];
+    const ok = ['progresso', 'chat-evento', 'chat-concluido', 'navegar', 'atualizacao'];
     if (!ok.includes(canal)) return () => {};
     const h = (_e, data) => fn(data);
     ipcRenderer.on(canal, h);

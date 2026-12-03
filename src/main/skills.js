@@ -59,10 +59,62 @@ function alternar(nome, ativa) {
 }
 
 function ler(nome) {
+  const s = listar().find((x) => x.nome === nome) || listar().find((x) => x.nome.toLowerCase() === String(nome).toLowerCase());
+  if (!s) throw new Error(`Skill "${nome}" não encontrada. Use buscar_skills para achar o nome certo.`);
+  const { corpo } = parseFrontmatter(fs.readFileSync(s.arquivo, 'utf8'));
+  return { ...s, instrucoes: corpo.slice(0, 30000), arquivosDeApoio: arquivosDeApoio(s) };
+}
+
+// Arquivos que acompanham a skill (referências, exemplos, modelos), para o agente ler quando as instruções citarem.
+function arquivosDeApoio(s) {
+  const raiz = path.dirname(s.arquivo);
+  const out = [];
+  const andar = (d, prof = 0) => {
+    if (prof > 3 || out.length > 80) return;
+    let itens = [];
+    try { itens = fs.readdirSync(d, { withFileTypes: true }); } catch { return; }
+    for (const it of itens) {
+      if (it.name.startsWith('.') || it.name === 'node_modules') continue;
+      const f = path.join(d, it.name);
+      if (it.isDirectory()) andar(f, prof + 1);
+      else if (f !== s.arquivo) out.push(path.relative(raiz, f).replace(/\\/g, '/'));
+    }
+  };
+  andar(raiz);
+  return out;
+}
+
+function lerArquivoDeApoio(nome, relativo) {
   const s = listar().find((x) => x.nome === nome);
   if (!s) throw new Error(`Skill "${nome}" não encontrada.`);
-  const { corpo } = parseFrontmatter(fs.readFileSync(s.arquivo, 'utf8'));
-  return { ...s, instrucoes: corpo.slice(0, 30000) };
+  const raiz = path.dirname(s.arquivo);
+  const alvo = path.resolve(raiz, String(relativo || ''));
+  if (!alvo.startsWith(raiz + path.sep)) throw new Error('Caminho fora da pasta da skill.');
+  if (!fs.existsSync(alvo)) throw new Error(`Arquivo não encontrado na skill: ${relativo}`);
+  if (fs.statSync(alvo).size > 400000) return { arquivo: relativo, caminho: alvo, aviso: 'Arquivo grande: use o caminho para processá-lo.' };
+  if (!/\.(md|txt|json|ya?ml|csv|html?|css|js|mjs|py|sh|ps1|toml|xml|svg)$/i.test(alvo)) return { arquivo: relativo, caminho: alvo, aviso: 'Arquivo binário (imagem, fonte, áudio...): use o caminho.' };
+  return { arquivo: relativo, caminho: alvo, conteudo: fs.readFileSync(alvo, 'utf8').slice(0, 60000) };
+}
+
+// Busca skills pelo assunto (nome e descrição), sem depender de acento ou maiúsculas.
+function buscar(consulta, limite = 8) {
+  const norm = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const termos = norm(consulta).split(/[^a-z0-9]+/).filter((t) => t.length > 2);
+  if (!termos.length) return [];
+  return listar().filter((x) => x.ativa).map((x) => {
+    const palavrasNome = norm(x.nome).split(/[^a-z0-9]+/).filter(Boolean);
+    const palavras = norm(x.descricao).split(/[^a-z0-9]+/).filter(Boolean);
+    // casa palavra inteira ou variação (plural, flexão): "anuncio" ~ "anuncios", "legenda" ~ "legendas"
+    const casa = (w, t) => w === t || (t.length > 3 && w.startsWith(t) && w.length - t.length <= 3) || (w.length > 4 && t.startsWith(w) && t.length - w.length <= 2);
+    let pts = 0;
+    for (const t of termos) {
+      if (palavrasNome.some((w) => casa(w, t))) pts += 3;
+      const n = palavras.filter((w) => casa(w, t)).length;
+      if (n) pts += 1 + Math.min(n, 3) * 0.5;
+    }
+    if (x.origem === 'embutida') pts *= 1.15;
+    return { nome: x.nome, descricao: String(x.descricao).slice(0, 220), origem: x.origem, pacote: x.pacote, pontos: pts };
+  }).filter((x) => x.pontos > 0).sort((a, b) => b.pontos - a.pontos).slice(0, limite).map(({ pontos, ...r }) => r);
 }
 
 function catalogo() {
@@ -206,4 +258,4 @@ function catalogoCompleto() {
   return [...catalogo(), ...extras];
 }
 
-module.exports = { listar, ler, alternar, catalogo: catalogoCompleto, instalar, desinstalar, instalarDeUrl, salvarNoComputador, parseFrontmatter, PASTA_CLAUDE: CLAUDE };
+module.exports = { buscar, lerArquivoDeApoio, listar, ler, alternar, catalogo: catalogoCompleto, instalar, desinstalar, instalarDeUrl, salvarNoComputador, parseFrontmatter, PASTA_CLAUDE: CLAUDE };

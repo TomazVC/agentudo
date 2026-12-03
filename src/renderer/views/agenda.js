@@ -7,6 +7,7 @@ export default async function agenda(el, { ir }) {
   let aba = 'agenda';
   el.append(
     pageHead('Agenda e reuniões', 'Google Agenda, Outlook, Teams, Gmail e Granola num lugar só.',
+      h('button', { class: 'btn pri', title: 'Lê a agenda da semana, cria notas de preparação na memória e propõe blocos de foco e produção (cria na agenda só o que você aprovar)', onclick: () => organizar() }, 'Organizar a agenda'),
       h('button', { class: 'btn', onclick: () => ir('chat', { texto: 'Resuma minha agenda de hoje e amanhã e me diga como me preparar para cada compromisso, consultando a memória.' }) }, 'Preparar meu dia'),
       h('button', { class: 'btn', title: 'Busca de novo a agenda, as reuniões, os e-mails e o Teams', onclick: () => render(true) }, icone('atualizar', 15), ' Atualizar'),
       h('button', { class: 'btn', onclick: () => ir('conexoes') }, 'Conexões')),
@@ -81,6 +82,17 @@ export default async function agenda(el, { ir }) {
         set(...(chats.length ? chats.map((c) => h('div', { class: 'li' }, h('span', {}, c.tipo === 'meeting' ? icone('estudio') : icone('chat')), h('div', { class: 'grow' }, h('div', { class: 't' }, c.topico || 'Conversa'), h('div', { class: 'd' }, c.ultima)), h('span', { class: 'small muted' }, fmtData(c.data, { day: '2-digit', month: 'short' })))) : [empty('chat', 'Sem conversas recentes.')]));
       }
     } catch (e) { set(avisoConta(e.message)); }
+  }
+
+  // Organiza um período inteiro com a skill organizar-agenda (notas de preparação + blocos, com confirmação).
+  function organizar() {
+    const per = h('select', {}, [['esta semana', 'Esta semana'], ['a próxima semana', 'Próxima semana'], ['hoje e amanhã', 'Hoje e amanhã'], ['as próximas duas semanas', 'Próximas 2 semanas'], ['este mês', 'Este mês']].map(([v, l]) => h('option', { value: v }, l)));
+    const prio = h('textarea', { rows: 3, placeholder: 'Opcional: suas prioridades (ex.: fechar proposta X, gravar 3 Reels, preparar a apresentação de quinta)' });
+    modal((f) => [h('h2', {}, 'Organizar a agenda'),
+      h('p', { class: 'muted small' }, 'O Agentudo lê seus compromissos, cria uma nota de preparação na memória para cada reunião importante e propõe blocos de foco, produção de conteúdo e pausas. Nada entra na agenda sem você aprovar.'),
+      h('div', { class: 'stack' }, h('label', { class: 'f' }, 'Período', per), h('label', { class: 'f' }, 'Prioridades', prio)),
+      h('div', { class: 'row', style: { justifyContent: 'flex-end', marginTop: '12px' } }, h('button', { class: 'btn', onclick: f }, 'Cancelar'),
+        h('button', { class: 'btn pri', onclick: () => { f(); ir('chat', { texto: `Use a skill organizar-agenda e organize ${per.value}.${prio.value.trim() ? ` Minhas prioridades: ${prio.value.trim()}` : ''} Crie as notas de preparação das reuniões importantes e me mostre a proposta de blocos antes de criar qualquer evento.` }); } }, 'Organizar'))]);
   }
 
   async function ver(id) {

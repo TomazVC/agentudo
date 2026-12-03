@@ -15,7 +15,18 @@ export default async function skills(el, { ir }) {
   const desenharTabs = () => { tabs.innerHTML = ''; for (const [k, l] of [['minhas', 'Minhas skills'], ['catalogo', 'Catálogo (GitHub)']]) tabs.append(h('button', { class: `tab ${aba === k ? 'on' : ''}`, onclick: () => { aba = k; desenharTabs(); render(); } }, l)); };
   busca.addEventListener('input', () => render());
 
+  // Redesenha sem pular para o topo: guarda e restaura a rolagem da área principal.
   async function render() {
+    const rolagem = document.getElementById('main');
+    const topo = rolagem ? rolagem.scrollTop : 0;
+    corpo.style.minHeight = `${corpo.offsetHeight}px`; // evita o "pulo" enquanto a lista é refeita
+    try { await desenhar(); } finally {
+      corpo.style.minHeight = '';
+      if (rolagem) rolagem.scrollTop = topo;
+    }
+  }
+
+  async function desenhar() {
     corpo.innerHTML = '';
     const q = busca.value.trim().toLowerCase();
     if (aba === 'minhas') {
@@ -27,7 +38,7 @@ export default async function skills(el, { ir }) {
         const pacote = g.startsWith('pacote:') ? g.slice(7) : null;
         const nomeG = pacote || CATS[g] || g;
         corpo.append(
-          h('div', { class: 'row between rs-grupo' }, h('h2', {}, nomeG), pacote ? h('button', { class: 'btn sm', onclick: () => salvarNoComputador({ pacote }, `o pacote ${pacote}`) }, 'Salvar pacote no computador') : null),
+          h('div', { class: 'row between rs-grupo' }, h('h2', {}, nomeG), h('div', { class: 'row' }, h('button', { class: 'btn sm ghost', onclick: async () => { const ativar = itens.some((x) => !x.ativa); for (const x of itens) await api('skills.alternar', x.nome, ativar); toast(ativar ? `Bloco ${nomeG} ativado` : `Bloco ${nomeG} desativado`); render(); } }, itens.some((x) => !x.ativa) ? 'Ativar o bloco' : 'Desativar o bloco'), pacote ? h('button', { class: 'btn sm', onclick: () => salvarNoComputador({ pacote }, `o pacote ${pacote}`) }, 'Salvar pacote no computador') : null)),
           h('div', { class: 'grid g2' }, itens.map((s) => h('div', { class: 'card flat' },
             h('div', { class: 'row between', style: { flexWrap: 'nowrap' } }, h('div', { style: { fontWeight: 800 } }, s.nome), sw(s.ativa, (v) => api('skills.alternar', s.nome, v))),
             h('p', { class: 'small muted', style: { margin: '6px 0 8px' } }, s.descricao.slice(0, 220)),
@@ -39,29 +50,71 @@ export default async function skills(el, { ir }) {
       const cat = (await api('skills.catalogo')).filter((s) => !q || (s.nome + s.descricao + s.id).toLowerCase().includes(q));
       const url = input('', { placeholder: 'https://github.com/dono/repositorio' });
       corpo.append(h('div', { class: 'card', style: { marginBottom: '16px' } }, h('h3', {}, 'Adicionar repositório do GitHub'), h('div', { class: 'row', style: { flexWrap: 'nowrap' } }, url, h('button', { class: 'btn', onclick: async () => { const r = await tentar(() => api('skills.adicionarRepo', url.value)); if (r) { toast(`${r.repo} adicionado ao catálogo`); render(); } } }, 'Adicionar')), h('p', { class: 'small muted' }, 'Instale só repositórios em que você confia. O Agentudo copia apenas as pastas com SKILL.md (instruções em texto) — nenhum script é executado.')));
-      corpo.append(h('div', { class: 'grid g2' }, cat.map((s) => {
-        const bar = h('div', { class: 'small muted' });
-        const acao = s.tipo === 'mcp'
-          ? h('button', { class: 'btn sm', onclick: async () => { const r = await tentar(() => api('claude.adicionarMcp', s.id)); if (r) reiniciarClaude('Adicionado ao Claude Desktop.'); } }, 'Ligar no Claude Desktop')
-          : s.instalado
-            ? h('button', { class: 'btn sm danger', onclick: async () => { if (await confirmar(`Remover o pacote ${s.nome}?`)) { await api('skills.desinstalar', s.id); render(); } } }, 'Remover')
-            : h('button', { class: 'btn sm pri', onclick: async (e) => {
-              e.target.disabled = true; e.target.textContent = 'Baixando…';
-              const job = novoJob(); const off = on('progresso', (p) => { if (p.job === job) bar.textContent = `${p.pct}%`; });
-              const r = await tentar(() => api('skills.instalar', s.id, job)); off();
-              if (r) toast(r.instaladas ? `${r.instaladas} skill(s) instaladas de ${s.nome}` : r.mensagem);
-              if (r?.copia) toast(resumoCopia(r.copia));
-              if (r?.copiaErro) toast(`Não consegui salvar em ~/.claude/skills: ${r.copiaErro}`, 'err');
-              render();
-            } }, 'Instalar');
-        return h('div', { class: 'card flat' },
-          h('div', { class: 'row between' }, h('div', { style: { fontWeight: 800 } }, s.nome), h('div', { class: 'row' }, h('span', { class: 'pill' }, CATS[s.categoria] || s.categoria), s.instalado ? h('span', { class: 'pill ok' }, 'instalado') : null, s.verificado === false && s.categoria !== 'personalizado' ? h('span', { class: 'pill warn' }, 'não encontrado') : null)),
-          h('p', { class: 'small muted', style: { margin: '6px 0 8px' } }, s.descricao || ''),
-          h('div', { class: 'small mono muted' }, s.repo || (s.mcp ? `${s.mcp.command} ${(s.mcp.args || []).join(' ')}` : '')),
-          s.nota ? h('div', { class: 'small muted', style: { marginTop: '4px' } }, s.nota) : null,
-          h('div', { class: 'row', style: { marginTop: '10px' } }, s.repo || s.tipo === 'mcp' ? acao : null, s.repo && s.mcp ? h('button', { class: 'btn sm', onclick: async () => { const r = await tentar(() => api('claude.adicionarMcp', s.id)); if (r) reiniciarClaude('Conector adicionado ao Claude Desktop.'); } }, 'MCP') : null, s.repo ? h('button', { class: 'btn sm ghost', onclick: () => api('sistema.link', `https://github.com/${s.repo}`) }, 'GitHub ↗') : null, bar));
-      })));
+      const instalaveis = (lista) => lista.filter((x) => x.repo && x.tipo !== 'mcp' && !x.instalado && x.verificado !== false);
+      const todos = instalaveis(cat);
+      corpo.append(h('div', { class: 'card flat rs-lote', style: { marginBottom: '16px' } },
+        h('div', { class: 'row between' }, h('div', {}, h('div', { style: { fontWeight: 800 } }, 'Instalar tudo de uma vez'),
+          h('div', { class: 'small muted' }, todos.length ? `${todos.length} pacote(s) ainda não instalados${q ? ' (no filtro atual)' : ''}. Alguns são grandes (centenas de skills); o download pode levar alguns minutos.` : 'Todos os pacotes disponíveis já estão instalados.')),
+          todos.length ? h('button', { class: 'btn pri', onclick: () => instalarLote(todos, q ? 'os pacotes do filtro' : 'o catálogo inteiro') }, `Instalar todos (${todos.length})`) : null)));
+      const grupos = {};
+      for (const it of cat) (grupos[it.categoria || 'geral'] ||= []).push(it);
+      for (const [g, itens] of Object.entries(grupos).sort((x, y) => (CATS[x[0]] || x[0]).localeCompare(CATS[y[0]] || y[0]))) {
+        const faltam = instalaveis(itens);
+        corpo.append(h('div', { class: 'row between rs-grupo' }, h('h2', {}, CATS[g] || g),
+          faltam.length ? h('button', { class: 'btn sm', onclick: () => instalarLote(faltam, `o bloco ${CATS[g] || g}`) }, `Instalar o bloco (${faltam.length})`) : h('span', { class: 'pill ok' }, 'bloco instalado')));
+        corpo.append(h('div', { class: 'grid g2' }, itens.map((s) => cartaoCatalogo(s))));
+      }
     }
+  }
+
+  function cartaoCatalogo(s) {
+    const bar = h('div', { class: 'small muted' });
+    const acao = s.tipo === 'mcp'
+      ? h('button', { class: 'btn sm', onclick: async () => { const r = await tentar(() => api('claude.adicionarMcp', s.id)); if (r) reiniciarClaude('Adicionado ao Claude Desktop.'); } }, 'Ligar no Claude Desktop')
+      : s.instalado
+        ? h('button', { class: 'btn sm danger', onclick: async () => { if (await confirmar(`Remover o pacote ${s.nome}?`)) { await api('skills.desinstalar', s.id); render(); } } }, 'Remover')
+        : h('button', { class: 'btn sm pri', onclick: async (e) => {
+          e.target.disabled = true; e.target.textContent = 'Baixando…';
+          const r = await instalarUm(s, bar);
+          if (r) toast(r.instaladas ? `${r.instaladas} skill(s) instaladas de ${s.nome}` : r.mensagem);
+          if (r?.copia) toast(resumoCopia(r.copia));
+          if (r?.copiaErro) toast(`Não consegui salvar em ~/.claude/skills: ${r.copiaErro}`, 'err');
+          render();
+        } }, 'Instalar');
+    return h('div', { class: 'card flat' },
+      h('div', { class: 'row between' }, h('div', { style: { fontWeight: 800 } }, s.nome), h('div', { class: 'row' }, h('span', { class: 'pill' }, CATS[s.categoria] || s.categoria), s.instalado ? h('span', { class: 'pill ok' }, 'instalado') : null, s.verificado === false && s.categoria !== 'personalizado' ? h('span', { class: 'pill warn' }, 'não encontrado') : null)),
+      h('p', { class: 'small muted', style: { margin: '6px 0 8px' } }, s.descricao || ''),
+      h('div', { class: 'small mono muted' }, s.repo || (s.mcp ? `${s.mcp.command} ${(s.mcp.args || []).join(' ')}` : '')),
+      s.nota ? h('div', { class: 'small muted', style: { marginTop: '4px' } }, s.nota) : null,
+      h('div', { class: 'row', style: { marginTop: '10px' } }, s.repo || s.tipo === 'mcp' ? acao : null, s.repo && s.mcp ? h('button', { class: 'btn sm', onclick: async () => { const r = await tentar(() => api('claude.adicionarMcp', s.id)); if (r) reiniciarClaude('Conector adicionado ao Claude Desktop.'); } }, 'MCP') : null, s.repo ? h('button', { class: 'btn sm ghost', onclick: () => api('sistema.link', `https://github.com/${s.repo}`) }, 'GitHub') : null, bar));
+  }
+
+  async function instalarUm(s, bar) {
+    const job = novoJob();
+    const off = on('progresso', (p) => { if (p.job === job && bar) bar.textContent = `${p.pct}%`; });
+    try { return await tentar(() => api('skills.instalar', s.id, job)); } finally { off(); }
+  }
+
+  // Instala vários pacotes em sequência, mostrando o andamento; falhas não interrompem o resto.
+  async function instalarLote(lista, rotulo) {
+    if (!(await confirmar(`Instalar ${lista.length} pacote(s) (${rotulo})? Os downloads acontecem um de cada vez e podem levar alguns minutos.`))) return;
+    const status = h('div', { class: 'small' }, 'Preparando…');
+    const barra = h('div', { class: 'progress' }, h('div', { style: { width: '0%' } }));
+    const fechar = modal(() => [h('h2', {}, 'Instalando skills'), status, h('div', { style: { height: '10px' } }), barra, h('p', { class: 'small muted' }, 'Você pode continuar usando o app; esta janela fecha sozinha no fim.')]);
+    let ok = 0; let total = 0; const falhas = [];
+    for (const [i, s] of lista.entries()) {
+      status.textContent = `${i + 1} de ${lista.length}: ${s.nome}`;
+      barra.firstChild.style.width = `${Math.round((i / lista.length) * 100)}%`;
+      try {
+        const r = await api('skills.instalar', s.id, novoJob());
+        ok++; total += r?.instaladas || 0;
+      } catch (e) { falhas.push(`${s.nome}: ${e.message}`); }
+    }
+    barra.firstChild.style.width = '100%';
+    fechar();
+    toast(`${ok} de ${lista.length} pacote(s) instalados (${total} skills).${falhas.length ? ` ${falhas.length} falharam.` : ''}`, falhas.length ? 'err' : 'ok');
+    if (falhas.length) modal((f) => [h('h2', {}, 'Alguns pacotes não instalaram'), h('ul', {}, falhas.map((x) => h('li', { class: 'small' }, x))), h('div', { class: 'row', style: { justifyContent: 'flex-end' } }, h('button', { class: 'btn', onclick: f }, 'Fechar'))]);
+    render();
   }
 
   function resumoCopia(c) {

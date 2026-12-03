@@ -74,8 +74,9 @@ Como trabalhar:
 - Datas no formato AAAA-MM-DD para o calendário editorial.
 - Edição de vídeo e imagem é feita aqui na conversa: use editar_video, editar_imagem, montar_colagem (ou os presets prontos) e transcrever. A transcrição e a legenda automática (editar_video com legendas, ou o preset legenda-queimada) funcionam sem chave de API, no próprio computador. Os arquivos novos aparecem para o usuário com prévia e botão de salvar; diga em uma frase o que foi feito e onde ficou. Nunca sobrescreva o original.
 
-Skills disponíveis (${skills.length}):
-${skills.map((k) => `- ${k.nome}: ${String(k.descricao).slice(0, 160)}`).join('\n').slice(0, 9000)}
+Skills: há ${skills.length} skills ativas. As principais (do Agentudo) estão abaixo; para qualquer outra tarefa especializada, procure com buscar_skills e carregue com usar_skill antes de fazer (as skills trazem o método e a qualidade esperada; arquivos de apoio com ler_arquivo_skill).
+${skills.filter((k) => k.origem === 'embutida').map((k) => `- ${k.nome}: ${String(k.descricao).slice(0, 150)}`).join('\n')}
+Outras instaladas (procure por assunto): ${[...new Set(skills.filter((k) => k.origem !== 'embutida').map((k) => k.pacote || k.origem))].join(', ').slice(0, 600) || 'nenhuma'}.
 
 ${base ? `Conhecimento prévio da memória (resumo dos arquivos-base):\n${base}` : 'A pasta de memória não está acessível; sugira configurar o caminho em Configurações > Memória.'}`;
 }

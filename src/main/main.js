@@ -142,19 +142,38 @@ const API = {
   'chat.transcreverVoz': (bytes, mime) => require('./ditado').transcrever(bytes, mime),
   'chat.provedor': () => { try { return llm.provedor(); } catch { return null; } },
   'chat.apagar': (id) => { conversas.save(conversas.all().filter((c) => c.id !== id)); return true; },
+  // A resposta é gerada aqui (processo principal), então continua mesmo se a pessoa sair da tela.
+  // A mensagem do usuário é salva na hora; a da IA quando termina. A tela acompanha por eventos.
   'chat.enviar': async (id, texto, opcoes = {}) => {
-    const all = conversas.all();
-    let c = all.find((x) => x.id === id);
-    if (!c) { c = { id: id || crypto.randomUUID(), titulo: texto.split('\n')[0].slice(0, 60), agenteId: opcoes.agenteId || null, mensagens: [], criadoEm: new Date().toISOString() }; all.unshift(c); }
-    c.mensagens.push({ role: 'user', content: texto, em: new Date().toISOString() });
+    const agora = () => new Date().toISOString();
+    let c = conversas.all().find((x) => x.id === id);
+    if (!c) c = { id: id || crypto.randomUUID(), titulo: (opcoes.titulo || texto).split('\n')[0].slice(0, 60), agenteId: opcoes.agenteId || null, mensagens: [], criadoEm: agora() };
+    c.mensagens.push({ role: 'user', content: texto, em: agora(), ...(opcoes.anexos?.length ? { anexos: opcoes.anexos } : {}), ...(opcoes.mostrado ? { mostrado: opcoes.mostrado } : {}) });
+    c.emAndamento = true; c.atualizadoEm = agora();
+    salvarConversa(c);
+    const estado = { ferramentas: [] };
+    conversasAtivas.set(c.id, estado);
     const historico = c.mensagens.slice(-30).map(({ role, content }) => ({ role, content }));
     const arquivos = [];
-    const resposta = await llm.conversar(historico, (ev) => { if (ev.arquivos?.length) arquivos.push(...ev.arquivos); win?.webContents.send('chat-evento', { id: c.id, ...ev }); }, { agenteId: c.agenteId, pastaSaida: opcoes.pastaSaida });
-    c.mensagens.push({ role: 'assistant', content: resposta, em: new Date().toISOString(), ...(arquivos.length ? { arquivos: [...new Set(arquivos)] } : {}) });
-    c.atualizadoEm = new Date().toISOString();
-    conversas.save([c, ...all.filter((x) => x.id !== c.id)]);
-    return { id: c.id, resposta, arquivos: [...new Set(arquivos)] };
+    try {
+      const resposta = await llm.conversar(historico, (ev) => {
+        if (ev.arquivos?.length) arquivos.push(...ev.arquivos);
+        if (ev.tipo === 'ferramenta') estado.ferramentas.push({ nome: ev.nome });
+        if (ev.tipo === 'ferramenta-ok' && ev.erro && estado.ferramentas.length) estado.ferramentas[estado.ferramentas.length - 1].erro = true;
+        win?.webContents.send('chat-evento', { id: c.id, ...ev });
+      }, { agenteId: c.agenteId, pastaSaida: opcoes.pastaSaida });
+      const fim = { role: 'assistant', content: resposta, em: agora(), ...(arquivos.length ? { arquivos: [...new Set(arquivos)] } : {}) };
+      atualizarConversa(c.id, (x) => { x.mensagens.push(fim); x.emAndamento = false; x.atualizadoEm = agora(); });
+      win?.webContents.send('chat-concluido', { id: c.id, resposta, arquivos: fim.arquivos || [] });
+      if (win && !win.isFocused()) notificar('Agentudo respondeu', String(resposta).replace(/[#*_`>]/g, '').slice(0, 140), { rota: 'chat' });
+      return { id: c.id, resposta, arquivos: fim.arquivos || [] };
+    } catch (e) {
+      atualizarConversa(c.id, (x) => { x.mensagens.push({ role: 'assistant', content: `Não consegui responder: ${e.message}`, erro: true, em: agora() }); x.emAndamento = false; });
+      win?.webContents.send('chat-concluido', { id: c.id, erro: e.message });
+      throw e;
+    } finally { conversasAtivas.delete(c.id); }
   },
+  'chat.estado': (id) => { const e = conversasAtivas.get(id); return e ? { emAndamento: true, ferramentas: e.ferramentas } : { emAndamento: false }; },
 
   'editorial.listar': (o) => editorial.list(o),
   'editorial.adicionar': (o) => editorial.add(o),
@@ -254,6 +273,19 @@ const API = {
   },
 };
 
+// Grava uma conversa relendo a lista (outra conversa pode ter mudado enquanto esta rodava).
+function salvarConversa(c) { conversas.save([c, ...conversas.all().filter((x) => x.id !== c.id)]); }
+function atualizarConversa(id, fn) {
+  const todas = conversas.all();
+  const c = todas.find((x) => x.id === id);
+  if (!c) return;
+  fn(c);
+  conversas.save([c, ...todas.filter((x) => x.id !== id)]);
+}
+const conversasAtivas = new Map();
+// Se o app foi fechado no meio de uma resposta, a conversa não fica presa em "respondendo".
+app.whenReady().then(() => { try { const t = conversas.all(); if (t.some((c) => c.emAndamento)) conversas.save(t.map((c) => (c.emAndamento ? { ...c, emAndamento: false } : c))); } catch {} });
+
 ipcMain.handle('api', async (_e, nome, ...args) => {
   const fn = API[nome];
   if (!fn) return { __erro: `Função desconhecida: ${nome}` };
@@ -274,10 +306,23 @@ async function testeFumaca() {
     console.log(`TELA ${rota}: ${txt}`);
     if (dir) fs.writeFileSync(path.join(dir, `${rota}.png`), (await win.webContents.capturePage()).toPNG());
   }
+  // Teste opcional (AGENTUDO_TESTE_CHAT=1): envia uma mensagem, sai da tela e volta; a resposta tem de aparecer.
+  if (process.env.AGENTUDO_TESTE_CHAT) {
+    win.webContents.send('navegar', 'chat'); await espera(2000);
+    await win.webContents.executeJavaScript("(() => { const t = document.querySelector('.composer-card textarea'); t.value = 'Responda apenas: teste ok'; t.dispatchEvent(new Event('input')); document.querySelector('.enviar-btn').click(); })()");
+    await espera(1500);
+    win.webContents.send('navegar', 'agenda'); await espera(2500);
+    win.webContents.send('navegar', 'chat'); await espera(2500);
+    const durante = await win.webContents.executeJavaScript("Boolean(document.querySelector('.msg.ai .typing'))");
+    let resposta = '';
+    for (let i = 0; i < 60 && !resposta; i++) { await espera(2000); resposta = await win.webContents.executeJavaScript("(() => { const b = [...document.querySelectorAll('.msg.ai .bd')].pop(); return b && !b.querySelector('.typing') ? b.innerText.slice(0, 80) : ''; })()"); }
+    console.log(`CHAT_TESTE durante=${durante} resposta=${JSON.stringify(resposta)}`);
+    if (dir) fs.writeFileSync(path.join(dir, 'chat-teste.png'), (await win.webContents.capturePage()).toPNG());
+  }
   // abre a primeira conversa salva (se houver) para conferir mensagens e arquivos gerados
   win.webContents.send('navegar', 'chat'); await espera(1500);
   const abriu = await win.webContents.executeJavaScript("(() => { const n = document.querySelector('.chat-side .nav'); if (n) { n.click(); return true; } return false; })()");
-  if (abriu) { await espera(2500); if (dir) fs.writeFileSync(path.join(dir, 'chat-conversa.png'), (await win.webContents.capturePage()).toPNG()); console.log('CONVERSA aberta'); }
+  if (abriu) { await espera(3500); console.log('CONVERSA texto:', (await win.webContents.executeJavaScript("(document.querySelector('.msgs-in')?.innerText || 'sem msgs').slice(0, 160)")).replace(/\s+/g, ' ')); win.show(); win.focus(); win.webContents.invalidate(); await espera(800); if (dir) fs.writeFileSync(path.join(dir, 'chat-conversa.png'), (await win.webContents.capturePage()).toPNG()); console.log('CONVERSA aberta'); }
   win.webContents.send('navegar', 'config'); await espera(1500);
   for (const aba of ['Inteligência', 'Pastas', 'Sobre']) {
     await win.webContents.executeJavaScript(`[...document.querySelectorAll('.tab')].find((b) => b.textContent === ${JSON.stringify(aba)})?.click()`);
