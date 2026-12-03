@@ -71,7 +71,11 @@ export default async function chat(main, { params, ir }) {
 
   const toggleLado = h('button', { class: 'cbtn', title: 'Mostrar ou esconder as conversas', onclick: () => { ladoAberto = !ladoAberto; try { localStorage.setItem('agentudo.chat.lado', ladoAberto ? '1' : '0'); } catch {} raiz.classList.toggle('sem-lado', !ladoAberto); } },
     h('span', { html: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3.5" y="4.5" width="17" height="15" rx="3"/><path d="M9 4.5v15"/></svg>' }));
-  const topo = h('div', { class: 'chat-topo' }, toggleLado, h('span', { class: 'small muted' }, 'Falando com'), quem);
+  const btnGuardar = h('button', { class: 'btn ghost sm', style: { marginLeft: 'auto' }, title: 'Na próxima organização da memória, esta conversa vira nota e atualiza pessoas, projetos e pendências', onclick: async () => {
+    if (!conversaId) { toast('Envie uma mensagem primeiro.', 'err'); return; }
+    try { await api('memoria.marcarConversa', conversaId); toast('Esta conversa entra na memória na próxima organização.'); } catch (e) { toast(e.message, 'err'); }
+  } }, icone('memoria', 15), 'Guardar na memória');
+  const topo = h('div', { class: 'chat-topo' }, toggleLado, h('span', { class: 'small muted' }, 'Falando com'), quem, btnGuardar);
   const raiz = h('div', { class: `chat chat2 ${ladoAberto ? '' : 'sem-lado'}` }, lado, h('div', { class: 'chat-main' }, topo, msgs, h('div', { class: 'composer' }, caixa)));
   main.append(raiz);
 
@@ -119,7 +123,13 @@ export default async function chat(main, { params, ir }) {
     const menu = h('div', { class: 'menu-mais', style: { left: `${r.left}px`, bottom: `${window.innerHeight - r.top + 8}px` } },
       h('button', { onclick: () => { fechar(); escolherArquivos(); } }, icone('nota', 16), h('span', {}, 'Anexar arquivos'), h('small', {}, 'documentos, fotos e vídeos (até 30)')),
       h('button', { onclick: async () => { fechar(); const p = await api('sistema.escolherPasta'); if (p) { definirPasta(p); toast('Os arquivos editados vão para essa pasta.'); } } }, icone('pasta', 16), h('span', {}, 'Pasta dos resultados'), h('small', {}, pastaSaida ? `agora: ${nomeDe(pastaSaida)}` : 'onde salvar vídeos e imagens editados')),
-      h('button', { onclick: () => { fechar(); ir('referencias'); } }, icone('referencias', 16), h('span', {}, 'Estudar uma referência'), h('small', {}, 'assistir e aprender com um vídeo')));
+      h('button', { onclick: () => { fechar(); ir('referencias'); } }, icone('referencias', 16), h('span', {}, 'Estudar uma referência'), h('small', {}, 'assistir e aprender com um vídeo ou canal')),
+      h('button', { onclick: async () => {
+        fechar();
+        const fs = anexos.length ? [...anexos] : await api('sistema.escolherArquivo', [], true);
+        if (!fs?.length) return;
+        try { await api('entrada.jogar', { arquivos: fs }); toast(`${fs.length} arquivo(s) na caixa de entrada da memória. Nada é alterado no original.`); } catch (e) { toast(e.message, 'err'); }
+      } }, icone('memoria', 16), h('span', {}, 'Jogar na memória'), h('small', {}, anexos.length ? `os ${anexos.length} anexos vão para a caixa de entrada` : 'qualquer arquivo vai para a caixa de entrada')));
     const fechar = () => { menu.remove(); document.removeEventListener('mousedown', fora); };
     const fora = (ev) => { if (!menu.contains(ev.target)) fechar(); };
     setTimeout(() => document.addEventListener('mousedown', fora), 0);
@@ -216,10 +226,79 @@ export default async function chat(main, { params, ir }) {
     return bd;
   }
 
+  // Contexto de uma resposta (pergunta, índice e fontes) lido da conversa salva.
+  async function contextoDe(resposta) {
+    const c = conversaId ? await api('chat.abrir', conversaId).catch(() => null) : null;
+    if (!c) return { indice: undefined, pergunta: '', fontes: [] };
+    let indice = -1;
+    for (let k = c.mensagens.length - 1; k >= 0; k--) if (c.mensagens[k].role === 'assistant' && c.mensagens[k].content === resposta) { indice = k; break; }
+    if (indice < 0) indice = c.mensagens.length - 1;
+    const anterior = c.mensagens.slice(0, indice).reverse().find((m) => m.role === 'user');
+    return { indice, pergunta: anterior ? (anterior.mostrado || anterior.content) : '', fontes: c.mensagens[indice]?.fontes || [], titulo: c.titulo };
+  }
+
   function acoesResposta(bd, resposta, titulo) {
     bd.append(h('div', { class: 'row msg-acoes' },
       h('button', { class: 'btn ghost sm', onclick: () => { navigator.clipboard.writeText(resposta); toast('Copiado'); } }, 'Copiar'),
-      h('button', { class: 'btn ghost sm', onclick: async () => { try { const n = await api('memoria.salvar', { titulo: String(titulo).slice(0, 70), conteudo: resposta, pasta: 'Notas', tags: ['conversa'] }); toast(`Salvo em ${n.caminho}`); } catch (er) { toast(er.message, 'err'); } } }, 'Salvar na memória')));
+      h('button', { class: 'btn ghost sm', title: 'Guarda esta resposta em Respostas/, com as fontes, e ela passa a fazer parte da memória', onclick: async () => {
+        try {
+          const ctx = await contextoDe(resposta);
+          let r;
+          try { r = await api('memoria.salvarResposta', { pergunta: ctx.pergunta, resposta, fontes: ctx.fontes, titulo: String(ctx.pergunta || titulo).split('\n')[0].slice(0, 70) }); }
+          catch (er) { if (!/desconhecida/.test(er.message)) throw er; r = await api('memoria.salvar', { titulo: String(titulo).slice(0, 70), conteudo: resposta, pasta: 'Respostas', tags: ['resposta'] }); }
+          toast(`Salvo em ${r.caminho}`);
+        } catch (er) { toast(er.message, 'err'); }
+      } }, 'Salvar resposta'),
+      h('button', { class: 'btn ghost sm', title: 'Ensine o Agentudo a fazer sempre assim (ou a não fazer mais assim)', onclick: () => ensinar(resposta) }, icone('lampada', 15), 'Ensinar')));
+  }
+
+  // Aprender com o uso: transforma uma aprovação ou correção em regra ou skill sua.
+  function ensinar(resposta) {
+    modal((fechar) => {
+      let tipo = 'aprovacao';
+      const opcoes = h('div', { class: 'row', style: { gap: '6px' } });
+      const desenharOpcoes = () => { opcoes.innerHTML = ''; for (const [v, t] of [['aprovacao', 'Ficou do meu jeito'], ['correcao', 'Eu corrigi / quero diferente']]) opcoes.append(h('button', { class: `btn sm ${tipo === v ? 'pri' : ''}`, onclick: () => { tipo = v; desenharOpcoes(); } }, t)); };
+      desenharOpcoes();
+      const comentario = h('textarea', { rows: 3, placeholder: 'Opcional: o que deve virar padrão? Ex.: legendas sempre em minúsculas, no máximo 6 palavras por linha.' });
+      const proposta = h('div', { class: 'aprender-box' });
+      const gerar = h('button', { class: 'btn pri', onclick: async () => {
+        gerar.disabled = true; gerar.textContent = 'Pensando…';
+        try {
+          const ctx = await contextoDe(resposta);
+          const p = await api('aprendizado.sugerir', { conversaId, indice: ctx.indice, tipo, comentario: comentario.value });
+          mostrarProposta(p);
+        } catch (e) { toast(e.message, 'err'); }
+        gerar.disabled = false; gerar.textContent = 'Gerar de novo';
+      } }, 'Sugerir o que aprender');
+      function mostrarProposta(p) {
+        proposta.innerHTML = '';
+        let modo = p.tipo === 'skill' ? 'skill' : 'regra';
+        const texto = h('textarea', { rows: 4 }); texto.value = p.texto || '';
+        const escopo = h('input', { type: 'text', value: p.escopo || '' });
+        const nome = h('input', { type: 'text', value: p.nome || p.escopo || '' });
+        const descricao = h('input', { type: 'text', value: p.descricao || '' });
+        const instrucoes = h('textarea', { rows: 10 }); instrucoes.value = p.instrucoes || p.texto || '';
+        const corpo = h('div');
+        const trocar = h('div', { class: 'row', style: { gap: '6px' } });
+        const desenhar = () => {
+          trocar.innerHTML = ''; corpo.innerHTML = '';
+          for (const [v, t] of [['regra', 'Regra (vale em toda conversa)'], ['skill', 'Skill (método com passos)']]) trocar.append(h('button', { class: `btn sm ${modo === v ? 'pri' : ''}`, onclick: () => { modo = v; desenhar(); } }, t));
+          if (modo === 'regra') corpo.append(h('label', { class: 'mesa-campo' }, h('span', {}, 'Regra'), texto), h('label', { class: 'mesa-campo' }, h('span', {}, 'Assunto'), escopo));
+          else corpo.append(h('label', { class: 'mesa-campo' }, h('span', {}, 'Nome da skill'), nome), h('label', { class: 'mesa-campo' }, h('span', {}, 'Quando usar'), descricao), h('label', { class: 'mesa-campo' }, h('span', {}, 'Instruções'), instrucoes));
+        };
+        desenhar();
+        proposta.append(h('h3', { style: { margin: '10px 0 0' } }, 'Proposta'), p.porque ? h('p', { class: 'small muted' }, p.porque) : null, trocar, corpo,
+          h('div', { class: 'row', style: { justifyContent: 'flex-end', marginTop: '10px' } }, h('button', { class: 'btn pri', onclick: async () => {
+            try {
+              if (modo === 'regra') await api('aprendizado.salvarRegra', { texto: texto.value, escopo: escopo.value });
+              else await api('aprendizado.salvarSkill', { nome: nome.value, descricao: descricao.value, instrucoes: instrucoes.value });
+              fechar(); toast(modo === 'regra' ? 'Regra salva. Vale a partir da próxima mensagem.' : 'Skill salva. Aparece em Skills > Seu jeito.');
+            } catch (e) { toast(e.message, 'err'); }
+          } }, 'Salvar')));
+      }
+      return [h('h2', {}, 'Ensinar o Agentudo'), h('p', { class: 'muted small' }, 'O Agentudo lê esta parte da conversa e propõe uma regra ou uma skill sua. Você revisa antes de salvar.'), opcoes, comentario,
+        h('div', { class: 'row', style: { justifyContent: 'flex-end', marginTop: '8px' } }, h('button', { class: 'btn', onclick: fechar }, 'Fechar'), gerar), proposta];
+    }, { largo: true });
   }
 
   function vazio() {
@@ -240,7 +319,7 @@ export default async function chat(main, { params, ir }) {
   }
   const offEvento = on('chat-evento', (ev) => {
     if (!pendente || ev.id !== pendente.id) return;
-    if (ev.tipo === 'ferramenta') pendente.ferramentas.append(h('span', { class: 'tool' }, NOMES[ev.nome] || ev.nome));
+    if (ev.tipo === 'ferramenta') pendente.ferramentas.append(h('span', { class: 'tool' }, ev.nome === 'equipe' ? `${ev.entrada?.agente || 'Equipe'}: ${ev.entrada?.etapa || 'trabalhando'}` : (NOMES[ev.nome] || ev.nome)));
     if (ev.tipo === 'ferramenta-ok' && ev.erro) pendente.ferramentas.lastChild?.append(' (falhou)');
     msgs.scrollTop = msgs.scrollHeight;
   });
@@ -250,6 +329,7 @@ export default async function chat(main, { params, ir }) {
     pendente = null; enviando = false; enviarBtn.disabled = false;
     bd.innerHTML = '';
     if (ev.erro) { bd.append(h('div', { class: 'card flat', style: { borderColor: 'var(--err)' } }, h('strong', {}, 'Não consegui responder. '), ev.erro)); return; }
+    if (origemAtual === 'equipe') { abrir(ev.id); return; } // a equipe grava várias mensagens: redesenha a conversa inteira
     if (ferramentas.childNodes.length) bd.append(ferramentas);
     bd.append(md(ev.resposta));
     if (ev.arquivos?.length) bd.append(cartoesArquivos(ev.arquivos));
@@ -258,6 +338,7 @@ export default async function chat(main, { params, ir }) {
     desenharLado(); ta.focus();
   });
 
+  let origemAtual = null;
   async function abrir(id) {
     const c = await api('chat.abrir', id);
     if (!c) return;
@@ -268,10 +349,17 @@ export default async function chat(main, { params, ir }) {
     pendente = null; enviando = false; enviarBtn.disabled = false;
     for (const m of c.mensagens) {
       if (m.role === 'user') bolha('user', m.mostrado ?? m.content.replace(/\n\nArquivos anexados[\s\S]*$/, ''), { anexos: m.anexos || [] });
-      else { const bd = bolha('assistant', m.content); if (m.arquivos?.length) bd.append(cartoesArquivos(m.arquivos)); if (!m.erro) acoesResposta(bd, m.content, c.titulo); }
+      else {
+        const bd = bolha('assistant', m.content);
+        const ag = m.autor && agentes.find((a) => a.id === m.autor);
+        if (ag) bd.prepend(h('div', { class: 'msg-autor' }, h('span', { class: 'agente-ini' }, ag.nome.slice(0, 1)), `${ag.nome} · ${ag.cargo}`));
+        if (m.arquivos?.length) bd.append(cartoesArquivos(m.arquivos));
+        if (!m.erro) acoesResposta(bd, m.content, c.titulo);
+      }
     }
+    origemAtual = c.origem || null;
     const st = await api('chat.estado', id).catch(() => ({}));
-    if (st.emAndamento) mostrarPendente(id, st.ferramentas || []);
+    if (st.emAndamento || c.emAndamento) mostrarPendente(id, st.ferramentas || []);
     desenharLado();
   }
 
@@ -300,7 +388,8 @@ export default async function chat(main, { params, ir }) {
   }
 
   // ---------- início ----------
-  if (params?.agente !== undefined || params?.texto) { conversaId = null; vazio(); } // pedido vindo de outra tela abre conversa nova
+  if (params?.conversa) { await abrir(params.conversa).catch(() => { conversaId = null; vazio(); }); }
+  else if (params?.agente !== undefined || params?.texto) { conversaId = null; vazio(); } // pedido vindo de outra tela abre conversa nova
   else if (conversaId) await abrir(conversaId).catch(() => { conversaId = null; vazio(); });
   else vazio();
   await desenharLado();

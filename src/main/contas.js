@@ -110,7 +110,7 @@ function abrirLogin(modo) {
 }
 
 // ---------- ponte local: o servidor MCP chama as ferramentas do app ----------
-function abrirPonte(onEvent) {
+function abrirPonte(onEvent, ctx = {}) {
   const tools = require('./tools');
   const token = crypto.randomBytes(24).toString('hex');
   const srv = http.createServer((req, res) => {
@@ -124,7 +124,7 @@ function abrirPonte(onEvent) {
         else {
           const { nome, args } = JSON.parse(corpo || '{}');
           onEvent({ tipo: 'ferramenta', nome, entrada: args });
-          r = await tools.executar(nome, args || {});
+          r = await tools.executar(nome, args || {}, ctx);
           onEvent({ tipo: 'ferramenta-ok', nome, erro: r?.erro || null, arquivos: tools.arquivosGerados(r) });
         }
       } catch (e) { r = { erro: e.message }; }
@@ -191,7 +191,7 @@ const FERRAMENTAS_AVANCADAS = ['Bash', 'PowerShell', 'Read', 'Write', 'Edit', 'M
  * usar o terminal e ler/escrever arquivos, trabalhando na pasta de projetos (pastas.projetos).
  * @returns {Promise<string>} resposta final em texto
  */
-async function perguntar(modo, { prompt, imagens = [], ferramentas = false, onEvent = () => {}, avancado } = {}) {
+async function perguntar(modo, { prompt, imagens = [], ferramentas = false, onEvent = () => {}, avancado, ctx = {} } = {}) {
   const cmd = comando(modo);
   if (!cmd) throw new Error(`${CLIS[modo].nome} não está instalado. Veja Configurações > Inteligência.`);
   const av = Boolean(ferramentas && (avancado ?? modoAvancadoLigado()));
@@ -202,7 +202,7 @@ async function perguntar(modo, { prompt, imagens = [], ferramentas = false, onEv
   const id = crypto.randomBytes(6).toString('hex');
   const arquivosImg = imagens.map((b, i) => { const f = path.join(dir, `img-${id}-${i}.jpg`); fs.writeFileSync(f, Buffer.from(b, 'base64')); return f; });
   const temp = [...arquivosImg];
-  const ponte = ferramentas ? await abrirPonte(onEvent) : null;
+  const ponte = ferramentas ? await abrirPonte(onEvent, ctx) : null;
   try {
     if (modo === 'claude-conta') {
       const args = ['-p', '--output-format', 'json', '--strict-mcp-config'];

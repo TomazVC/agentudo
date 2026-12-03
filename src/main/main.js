@@ -24,6 +24,7 @@ const microsoft = require('./integrations/microsoft');
 const social = require('./integrations/social');
 const granola = require('./integrations/granola');
 const granolaMcp = require('./integrations/granola-mcp');
+const motor = require('./motor');
 
 const ICON = path.join(__dirname, '..', '..', 'build', 'icon.png');
 let win = null;
@@ -76,7 +77,7 @@ function criarTray() {
 function notificar(titulo, corpo, extra = {}) {
   if (!Notification.isSupported()) return;
   const n = new Notification({ title: titulo, body: corpo, icon: ICON, silent: false });
-  n.on('click', () => { if (extra.link) shell.openExternal(extra.link); mostrar(extra.rota); });
+  n.on('click', () => { if (extra.link) shell.openExternal(extra.link); mostrar(extra.rota ? { rota: extra.rota, params: extra.conversa ? { conversa: extra.conversa } : extra.params } : undefined); });
   n.show();
 }
 
@@ -86,15 +87,15 @@ async function confirmar(mensagem) {
 }
 
 tools.setConfirmador(confirmar);
+motor.configurar({ getJanela: () => win, notificar: (t, c, e) => notificar(t, c, e) });
+require('./rotinas').configurar({ notificar: (t, c, e) => notificar(t, c, e), emissor: (canal, d) => win?.webContents.send(canal, d) });
+try { require('./mesa').configurar({ notificar: (item) => { win?.webContents.send('mesa', { pendentes: require('./mesa').pendentes(), item: { id: item.id, titulo: item.titulo } }); } }); } catch {}
 tools.setNotificador((t, m) => notificar(t, m));
 
 // ---------------- IPC ----------------
 function progresso(job) { return (pct) => win?.webContents.send('progresso', { job, pct }); }
 
-const conversas = {
-  all: () => store.readJson('conversas.json', []),
-  save: (c) => store.writeJson('conversas.json', c.slice(0, 200)),
-};
+const conversas = motor.conversas;
 
 const API = {
   'config.get': () => ({ ...store.getSettings(), segredos: store.secretStatus(), versao: app.getVersion(), dados: store.DATA_DIR, plataforma: process.platform }),
@@ -142,38 +143,9 @@ const API = {
   'chat.transcreverVoz': (bytes, mime) => require('./ditado').transcrever(bytes, mime),
   'chat.provedor': () => { try { return llm.provedor(); } catch { return null; } },
   'chat.apagar': (id) => { conversas.save(conversas.all().filter((c) => c.id !== id)); return true; },
-  // A resposta é gerada aqui (processo principal), então continua mesmo se a pessoa sair da tela.
-  // A mensagem do usuário é salva na hora; a da IA quando termina. A tela acompanha por eventos.
-  'chat.enviar': async (id, texto, opcoes = {}) => {
-    const agora = () => new Date().toISOString();
-    let c = conversas.all().find((x) => x.id === id);
-    if (!c) c = { id: id || crypto.randomUUID(), titulo: (opcoes.titulo || texto).split('\n')[0].slice(0, 60), agenteId: opcoes.agenteId || null, mensagens: [], criadoEm: agora() };
-    c.mensagens.push({ role: 'user', content: texto, em: agora(), ...(opcoes.anexos?.length ? { anexos: opcoes.anexos } : {}), ...(opcoes.mostrado ? { mostrado: opcoes.mostrado } : {}) });
-    c.emAndamento = true; c.atualizadoEm = agora();
-    salvarConversa(c);
-    const estado = { ferramentas: [] };
-    conversasAtivas.set(c.id, estado);
-    const historico = c.mensagens.slice(-30).map(({ role, content }) => ({ role, content }));
-    const arquivos = [];
-    try {
-      const resposta = await llm.conversar(historico, (ev) => {
-        if (ev.arquivos?.length) arquivos.push(...ev.arquivos);
-        if (ev.tipo === 'ferramenta') estado.ferramentas.push({ nome: ev.nome });
-        if (ev.tipo === 'ferramenta-ok' && ev.erro && estado.ferramentas.length) estado.ferramentas[estado.ferramentas.length - 1].erro = true;
-        win?.webContents.send('chat-evento', { id: c.id, ...ev });
-      }, { agenteId: c.agenteId, pastaSaida: opcoes.pastaSaida });
-      const fim = { role: 'assistant', content: resposta, em: agora(), ...(arquivos.length ? { arquivos: [...new Set(arquivos)] } : {}) };
-      atualizarConversa(c.id, (x) => { x.mensagens.push(fim); x.emAndamento = false; x.atualizadoEm = agora(); });
-      win?.webContents.send('chat-concluido', { id: c.id, resposta, arquivos: fim.arquivos || [] });
-      if (win && !win.isFocused()) notificar('Agentudo respondeu', String(resposta).replace(/[#*_`>]/g, '').slice(0, 140), { rota: 'chat' });
-      return { id: c.id, resposta, arquivos: fim.arquivos || [] };
-    } catch (e) {
-      atualizarConversa(c.id, (x) => { x.mensagens.push({ role: 'assistant', content: `Não consegui responder: ${e.message}`, erro: true, em: agora() }); x.emAndamento = false; });
-      win?.webContents.send('chat-concluido', { id: c.id, erro: e.message });
-      throw e;
-    } finally { conversasAtivas.delete(c.id); }
-  },
-  'chat.estado': (id) => { const e = conversasAtivas.get(id); return e ? { emAndamento: true, ferramentas: e.ferramentas } : { emAndamento: false }; },
+  // A resposta é gerada no processo principal (motor.js): continua mesmo se a pessoa sair da tela.
+  'chat.enviar': (id, texto, opcoes = {}) => motor.enviar({ id, texto, titulo: opcoes.titulo, agenteId: opcoes.agenteId, anexos: opcoes.anexos, mostrado: opcoes.mostrado, pastaSaida: opcoes.pastaSaida }),
+  'chat.estado': (id) => motor.estado(id),
 
   'editorial.listar': (o) => editorial.list(o),
   'editorial.adicionar': (o) => editorial.add(o),
@@ -273,18 +245,11 @@ const API = {
   },
 };
 
-// Grava uma conversa relendo a lista (outra conversa pode ter mudado enquanto esta rodava).
-function salvarConversa(c) { conversas.save([c, ...conversas.all().filter((x) => x.id !== c.id)]); }
-function atualizarConversa(id, fn) {
-  const todas = conversas.all();
-  const c = todas.find((x) => x.id === id);
-  if (!c) return;
-  fn(c);
-  conversas.save([c, ...todas.filter((x) => x.id !== id)]);
+// Módulos que trazem suas próprias funções para a interface (api: { 'nome.acao': fn }).
+for (const m of ['./mesa', './rotinas', './aprendizado', './memoria-org', './decisoes', './equipe', './youtube-canal', './painel', './atalho']) {
+  try { Object.assign(API, require(m).api || {}); } catch (e) { if (e.code !== 'MODULE_NOT_FOUND') console.error(m, e.message); }
 }
-const conversasAtivas = new Map();
-// Se o app foi fechado no meio de uma resposta, a conversa não fica presa em "respondendo".
-app.whenReady().then(() => { try { const t = conversas.all(); if (t.some((c) => c.emAndamento)) conversas.save(t.map((c) => (c.emAndamento ? { ...c, emAndamento: false } : c))); } catch {} });
+app.whenReady().then(() => motor.destravar());
 
 ipcMain.handle('api', async (_e, nome, ...args) => {
   const fn = API[nome];
@@ -299,7 +264,7 @@ async function testeFumaca() {
   const espera = (ms) => new Promise((r) => setTimeout(r, ms));
   await espera(2500);
   const dir = process.env.AGENTUDO_CAPTURAS;
-  for (const rota of ['inicio', 'chat', 'agentes', 'memoria', 'calendario', 'agenda', 'marketing', 'estudio', 'referencias', 'voz', 'publicar', 'skills', 'conexoes', 'config']) {
+  for (const rota of ['inicio', 'mesa', 'rotinas', 'chat', 'agentes', 'memoria', 'calendario', 'agenda', 'marketing', 'estudio', 'referencias', 'voz', 'publicar', 'skills', 'conexoes', 'config']) {
     win.webContents.send('navegar', rota);
     await espera(1800);
     const txt = await win.webContents.executeJavaScript("document.querySelector('#main').innerText.slice(0, 80).replace(/\\n/g, ' | ')");
@@ -338,6 +303,7 @@ async function testeFumaca() {
 // ---------------- ciclo de vida ----------------
 app.on('second-instance', () => mostrar());
 app.on('before-quit', () => { sair = true; });
+app.on('will-quit', () => { try { require('electron').globalShortcut.unregisterAll(); } catch {} });
 app.on('window-all-closed', () => { /* continua na bandeja para enviar notificações */ });
 app.on('activate', () => mostrar());
 
@@ -346,6 +312,7 @@ app.whenReady().then(() => {
   criarJanela();
   criarTray();
   scheduler.iniciar(notificar);
+  try { require('./atalho').iniciar({ getJanela: () => win, mostrar }); } catch (e) { if (e.code !== 'MODULE_NOT_FOUND') console.error('atalho:', e.message); }
   setTimeout(() => memory.buildIndex(true), 1500);
   try {
     updater.iniciar({ notificar, aoMudar: (st) => { if (win && !win.isDestroyed()) win.webContents.send('atualizacao', st); } });

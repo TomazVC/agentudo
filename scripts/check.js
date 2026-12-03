@@ -38,7 +38,7 @@ function arquivos(dir) { return fs.readdirSync(dir, { withFileTypes: true }).fla
     if (!idx.includes(r.id) || !idx.includes('Sessoes/antiga')) throw new Error(idx);
     if (fs.existsSync(path.join(vtmp, '.memory.lock'))) throw new Error('trava ficou');
   });
-  if (vaultReal && fs.existsSync(vaultReal)) {
+  if (vaultReal && fs.existsSync(vaultReal) && (process.argv[2] || fs.readdirSync(vaultReal).some((f) => f.endsWith('.md')))) {
     store.setSettings({ vaultPath: vaultReal });
     await t('memória real: índice, busca e contexto base (somente leitura)', () => {
       memory.buildIndex(true);
@@ -198,6 +198,221 @@ function arquivos(dir) { return fs.readdirSync(dir, { withFileTypes: true }).fla
     const r = await social.semana({});
     if (r.topVideos[0]?.titulo !== 'Reel B' || r.topCarrosseis[0]?.titulo !== 'Post A') throw new Error(JSON.stringify(r.topGeral));
   });
+
+  await t('equipe: divisão em JSON, dependências e trava de recursão', async () => {
+    const eq = require('../src/main/equipe');
+    const time = require('../src/main/agentes').PADRAO.filter((a) => ['ceo', 'growth', 'copy', 'cs'].includes(a.id));
+    const j = eq.extrairJson('Segue:\n```json\n{"estrategia":"x","tarefas":[{"agente":"Caio","tarefa":"posts {a}","entregavel":"e","dependeDe":["Bruna","Caio"]},{"agente":"Head de Growth","tarefa":"g","dependeDe":["ceo"]},{"agente":"Head de CS","tarefa":"c"},]}\n```');
+    if (!j || j.tarefas.length !== 3) throw new Error(`json: ${JSON.stringify(j)}`);
+    if (eq.extrairJson('sem json aqui') !== null) throw new Error('inventou json');
+    const d = eq.normalizarDivisao(j, time, 'lançar X');
+    if (d.tarefas.length !== 4 || !d.tarefas.find((t) => t.agenteId === 'ceo').tarefa) throw new Error('faltou tarefa padrão');
+    if (d.tarefas.find((t) => t.agenteId === 'copy').dependeDe.join() !== 'growth') throw new Error('dependências');
+    if (d.tarefas.find((t) => t.agenteId === 'cs').tarefa !== 'c') throw new Error('Head de CS virou outro agente');
+    const ordem = eq.ordenarPorDependencia(d.tarefas).map((t) => t.agenteId);
+    if (ordem.indexOf('ceo') > ordem.indexOf('growth') || ordem.indexOf('growth') > ordem.indexOf('copy')) throw new Error(ordem.join());
+    if (eq.ordenarPorDependencia([{ agenteId: 'a', dependeDe: ['b'] }, { agenteId: 'b', dependeDe: ['a'] }]).length !== 2) throw new Error('ciclo');
+    if (!eq.sugerirPorPalavras('Lançar o produto X', time).includes('copy')) throw new Error('sugestão');
+    eq.emExecucao.add('conv-teste');
+    const r = await eq.ferramentas[0].executar({ objetivo: 'x' }, { agenteId: 'copy', conversaId: 'conv-teste', automatico: true });
+    eq.emExecucao.delete('conv-teste');
+    if (!r.erro) throw new Error('recursão não bloqueada');
+    if (!tools.definicoes().some((f) => f.name === 'reunir_agentes')) throw new Error('ferramenta não registrada');
+  });
+
+  await t('atalho global: tecla vira accelerator do Electron', async () => {
+    const alvo = path.join(tmp, 'chk-acelerador-teste.mjs');
+    fs.copyFileSync(path.join(ROOT, 'src', 'renderer', 'acelerador.js'), alvo);
+    const { eventoParaAcelerador: ac, mostrarAcelerador: mo } = await import(require('url').pathToFileURL(alvo).href);
+    const ev = (code, mods = {}) => ({ code, key: code, ctrlKey: false, shiftKey: false, altKey: false, metaKey: false, ...mods });
+    const casos = [
+      [ac(ev('Space', { ctrlKey: true, shiftKey: true })), 'CommandOrControl+Shift+Space'],
+      [ac(ev('KeyK', { altKey: true })), 'Alt+K'],
+      [ac(ev('Digit1', { ctrlKey: true, altKey: true })), 'CommandOrControl+Alt+1'],
+      [ac(ev('F9')), 'F9'],
+      [ac(ev('KeyA', { metaKey: true }), 'darwin'), 'CommandOrControl+A'],
+      [ac(ev('KeyA', { shiftKey: true })), null],
+      [ac(ev('KeyA')), null],
+      [ac({ ...ev('ControlLeft', { ctrlKey: true }), key: 'Control' }), null],
+      [mo('CommandOrControl+Shift+Space'), 'Ctrl + Shift + Espaço'],
+    ];
+    for (const [obtido, esperado] of casos) if (obtido !== esperado) throw new Error(`${obtido} != ${esperado}`);
+  });
+
+  await t('canal do YouTube: link, @, legendas VTT/json3/XML e frequência', () => {
+    const yt = require('../src/main/youtube-canal');
+    const eq = (a, b, n) => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${n}: ${JSON.stringify(a)} != ${JSON.stringify(b)}`); };
+    eq(yt.normalizarCanal('@manualdomundo').url, 'https://www.youtube.com/@manualdomundo', '@');
+    eq(yt.normalizarCanal('https://m.youtube.com/@Canal/videos?x=1').valor, '@Canal', 'url @');
+    eq(yt.normalizarCanal('youtube.com/channel/UCKHhA5hN2UohhFDfNXB_cvQ').tipo, 'id', 'channel');
+    eq(yt.normalizarCanal('UCKHhA5hN2UohhFDfNXB_cvQ').tipo, 'id', 'id solto');
+    eq(yt.normalizarCanal('https://www.youtube.com/c/NomeAntigo').valor, 'c/NomeAntigo', '/c/');
+    eq(yt.normalizarCanal('https://youtu.be/abc123XYZ_-').tipo, 'video', 'youtu.be');
+    eq(yt.normalizarCanal('https://www.youtube.com/shorts/abc123XYZ_-').valor, 'abc123XYZ_-', 'shorts');
+    let recusou = false; try { yt.normalizarCanal('https://vimeo.com/123'); } catch { recusou = true; } if (!recusou) throw new Error('aceitou link de fora');
+    const vtt = 'WEBVTT\nKind: captions\n\n00:00:00.000 --> 00:00:02.000 align:start\nOlá<00:00:00.500><c> pessoal</c>\n\n00:00:02.000 --> 00:00:04.000\nOlá pessoal\nhoje &amp; amanhã\n\n00:00:16.000 --> 00:00:18.000\nfim';
+    const sv = yt.parseLegenda(vtt);
+    eq(sv.map((s) => s.texto), ['Olá pessoal', 'hoje & amanhã', 'fim'], 'vtt');
+    eq(yt.trechoInicial(sv), 'Olá pessoal hoje & amanhã', 'primeiros 15 s');
+    eq(yt.textoCorrido(yt.parseLegenda(JSON.stringify({ events: [{ tStartMs: 0, segs: [{ utf8: 'um' }, { utf8: ' dois' }] }, { tStartMs: 900 }, { tStartMs: 1000, segs: [{ utf8: '\n' }] }, { tStartMs: 2000, segs: [{ utf8: 'três' }] }] }))), 'um dois três', 'json3');
+    eq(yt.textoCorrido(yt.parseLegenda('<?xml version="1.0"?><transcript><text start="0.5" dur="1">it&amp;#39;s ok</text><text start="2" dur="1">[Música]</text></transcript>')), "it's ok", 'xml');
+    eq(yt.textoCorrido(yt.parseLegenda('<timedtext format="3"><body><p t="0" d="900"><s>a</s><s> b</s></p></body></timedtext>')), 'a b', 'srv3');
+    eq(yt.extrairJson('x var ytInitialData = {"a":"}{\\"","b":[1,{"c":2}]};</script>', 'ytInitialData = '), { a: '}{"', b: [1, { c: 2 }] }, 'extrairJson');
+    eq(yt.parseRss('<feed><entry><yt:videoId>abc</yt:videoId><title>A &amp; B</title><published>2026-11-01T10:00:00+00:00</published></entry></feed>'), [{ id: 'abc', titulo: 'A & B', publicado: '2026-11-01T10:00:00+00:00' }], 'rss');
+    const f = yt.frequencia(['2026-11-01T12:00:00Z', '2026-11-08T12:00:00Z', '2026-11-15T12:00:00Z']);
+    eq([f.intervaloMedioDias, f.porSemana], [7, 1], 'frequência');
+    eq(yt.nomePasta('A/B: "C"?'), 'A B C', 'nome de pasta');
+    const ferr = yt.ferramentas[0];
+    if (ferr.name !== 'estudar_canal_youtube' || !ferr.parameters.required.includes('url') || typeof yt.api['youtube.estudarCanal'] !== 'function') throw new Error('contrato do módulo');
+  });
+
+  // ---- Mesa de aprovação, rotinas, aprender com o uso, painel do dia ----
+  await t('mesa: propor, aprovar nota e pacote, descartar', async () => {
+    const mesa = require('../src/main/mesa');
+    const a = mesa.propor({ tipo: 'nota', titulo: 'Nota da mesa', dados: { titulo: 'Nota aprovada', conteudo: 'conteúdo da mesa' } });
+    if (mesa.pendentes() < 1) throw new Error('não ficou pendente');
+    const r = await mesa.aprovar(a.id, { conteudo: 'editado antes de aprovar' });
+    if (!fs.readFileSync(path.join(store.getSettings().vaultPath, r.resultado.caminho), 'utf8').includes('editado antes')) throw new Error('edição não aplicada');
+    const p = mesa.propor({ tipo: 'pacote', titulo: 'Pacote', dados: { itens: [{ tipo: 'regra', titulo: 'r', dados: { texto: 'Sempre responder em tópicos.' } }, { tipo: 'inexistente', titulo: 'x', dados: {} }] } });
+    const rp = await mesa.aprovar(p.id);
+    if (rp.resultado.itens.filter((x) => x.ok).length !== 1) throw new Error('pacote: esperava 1 ok e 1 falha');
+    const d = mesa.propor({ tipo: 'texto', titulo: 'Descartar', dados: { conteudo: 'x' } });
+    mesa.descartar(d.id);
+    if (mesa.listar().some((x) => x.id === d.id)) throw new Error('descartado continuou pendente');
+    let recusou = false; try { mesa.propor({ tipo: 'bobagem', titulo: 'x', dados: {} }); } catch { recusou = true; }
+    if (!recusou) throw new Error('aceitou tipo inválido');
+  });
+  await t('ferramentas: modo automático não executa ações externas', async () => {
+    const tools = require('../src/main/tools');
+    const r = await tools.executar('enviar_email', { para: 'a@b.c', assunto: 'x', corpo: 'y' }, { automatico: true });
+    if (!/Mesa de aprovação/.test(r.erro || '')) throw new Error(JSON.stringify(r));
+    const nomes = tools.definicoes().map((d) => d.name);
+    for (const n of ['propor_para_aprovacao', 'criar_rotina', 'propor_aprendizado']) if (!nomes.includes(n)) throw new Error(`falta ${n}`);
+  });
+  await t('rotinas: modelos, horário e período', () => {
+    const r = require('../src/main/rotinas');
+    const l = r.listar();
+    if (l.length < 6 || l.some((x) => x.ativa)) throw new Error('modelos devem vir desligados');
+    const seg = { data: '2026-12-07', hora: '08:05', dia: 1, diaMes: 7, mes: 12 };
+    const rot = { ativa: true, quando: { freq: 'semanal', dias: [1], hora: '08:00' } };
+    if (!r.devida(rot, seg)) throw new Error('segunda 8h deveria rodar');
+    if (r.devida({ ...rot, ultimoPeriodo: '2026-12-07' }, seg)) throw new Error('rodou duas vezes no dia');
+    if (r.devida(rot, { ...seg, hora: '07:59' })) throw new Error('rodou antes da hora');
+    if (!r.devida({ ativa: true, quando: { freq: 'trimestral', diaMes: 1, hora: '10:00' } }, { data: '2027-01-01', hora: '10:30', dia: 5, diaMes: 1, mes: 1 })) throw new Error('trimestral');
+    if (r.descreverQuando({ freq: 'semanal', dias: [1, 2, 3, 4, 5], hora: '08:15' }) !== 'Dias úteis às 08:15') throw new Error('descrição');
+    const s = r.salvar({ nome: 'Teste', prompt: 'faça algo', quando: { freq: 'diaria', hora: '07:00' } });
+    r.remover(s.id);
+  });
+  await t('aprendizado: regras e skills pessoais entram no prompt', () => {
+    const ap = require('../src/main/aprendizado');
+    ap.salvarRegra({ texto: 'Em legendas de Reels, tudo em minúsculas.', escopo: 'legendas' });
+    if (!ap.salvarRegra({ texto: 'em legendas de reels, tudo em minúsculas.' }).repetida) throw new Error('duplicou regra');
+    ap.salvarSkill({ nome: 'Legendar Reels do meu jeito', descricao: 'quando legendar', instrucoes: '1. passo' });
+    const p = ap.paraPrompt();
+    if (!p.includes('minúsculas') || !p.includes('legendar-reels-do-meu-jeito')) throw new Error(p);
+    if (!require('../src/main/skills').listar().some((x) => x.nome === 'legendar-reels-do-meu-jeito')) throw new Error('skill pessoal não aparece');
+    if (ap.extrairJson('```json\n{"tipo":"regra"}\n```').tipo !== 'regra') throw new Error('json');
+  });
+  await t('painel do dia: semana e preparação de reunião', () => {
+    const pn = require('../src/main/painel');
+    if (!/^\d{4}-W\d{2}$/.test(pn.semanaISO(new Date('2026-12-03T12:00:00Z')))) throw new Error('semana');
+    const notas = [{ titulo: '2026-12-03 10h00 — Reunião com Cliente Alfa sobre proposta', caminho: 'Agentudo/Agenda/x.md' }];
+    if (pn.preparacaoDe({ titulo: 'Cliente Alfa: proposta', inicio: '2026-12-03T10:00:00-03:00' }, notas) !== 'Agentudo/Agenda/x.md') throw new Error('não achou a preparação');
+    if (pn.preparacaoDe({ titulo: 'Outra coisa', inicio: '2026-12-03T10:00:00-03:00' }, notas)) throw new Error('achou preparação errada');
+    pn.salvarPrioridades(['a', '', 'b', 'c', 'd']);
+    if (pn.prioridades().itens.join() !== 'a,b,c') throw new Error('prioridades');
+  });
+
+  // ---- memória organizada: caixa de entrada, organizador, respostas, decisões, privacidade e painel ----
+  {
+    store.setSettings({ vaultPath: vtmp, memoriaEscrita: true });
+    const org = require('../src/main/memoria-org');
+    const dec = require('../src/main/decisoes');
+    const entradaAbs = path.join(vtmp, 'Agentudo', 'Entrada');
+    await t('memória: ocultar dados pessoais', () => {
+      const r = org.mascarar('Fale com ana@x.com ou eu@meu.com, (11) 98765-4321, +55 21 3333-4444, CPF 123.456.789-09, CNPJ 12.345.678/0001-90, ano 2025-2026', ['eu@meu.com']);
+      for (const x of ['ana@x.com', '98765-4321', '3333-4444', '123.456.789-09', '12.345.678/0001-90']) if (r.includes(x)) throw new Error(r);
+      if (!r.includes('eu@meu.com') || !r.includes('2025-2026') || !r.includes('[telefone oculto]') || !r.includes('[documento oculto]')) throw new Error(r);
+    });
+    await t('memória: JSON do modelo com cercas', () => { if (org.extrairJson('ok:\n```json\n{"a":{"b":"}"}}\n```').a.b !== '}') throw new Error('parse'); });
+    await t('memória: jogar na caixa de entrada (original intacto, somente leitura)', async () => {
+      const src = path.join(tmp, 'ata.txt');
+      fs.writeFileSync(src, 'Ata original');
+      const r1 = await org.jogar({ arquivos: [src], texto: 'Reunião com Ana Souza sobre o Projeto Alfa.', titulo: 'Reunião Alfa' });
+      const r2 = await org.jogar({ arquivos: [src] });
+      if (r1.itens.length !== 2 || r2.itens.length !== 1) throw new Error('itens');
+      if (r2.itens[0].caminho === r1.itens[0].caminho || !/ata \(2\)\.txt$/.test(r2.itens[0].caminho)) throw new Error(r2.itens[0].caminho);
+      const copia = path.join(vtmp, r1.itens[0].caminho);
+      if (fs.readFileSync(copia, 'utf8') !== 'Ata original') throw new Error('cópia alterada');
+      let gravou = false; try { fs.writeFileSync(copia, 'x'); gravou = true; } catch {}
+      if (gravou) throw new Error('não ficou somente leitura');
+      if (!fs.existsSync(path.join(entradaAbs, 'LEIA-ME.md'))) throw new Error('sem LEIA-ME');
+      if (org.listar().length !== 3 || org.listar()[0].status !== 'aguardando') throw new Error('registro');
+    });
+    const falso = async ({ prompt }) => JSON.stringify({
+      resumo: 'Reunião sobre o Projeto Alfa.',
+      entidades: [
+        { tipo: 'pessoa', nome: 'Ana Souza', aliases: [/Ata/.test(prompt) ? 'ANA' : 'Aninha'], fatos: ['Ana lidera o Projeto Alfa.'], pendencias: [{ quem: 'Ana Souza', oque: 'Enviar proposta', prazo: '2026-12-10' }] },
+        { tipo: 'projeto', nome: 'Projeto Alfa', aliases: [], fatos: ['Entrega prevista para janeiro.'], pendencias: [] },
+      ],
+      decisoes: ['Usar o fornecedor B'], previsoes: [],
+    });
+    await t('memória: organizar cria páginas, pendências e índice sem duplicar', async () => {
+      const r = await org.organizar({ completar: falso });
+      if (r.processados !== 3 || r.erros.length || r.paginasCriadas !== 2) throw new Error(JSON.stringify(r));
+      const ana = fs.readFileSync(path.join(vtmp, 'Agentudo', 'Pessoas', 'Ana Souza.md'), 'utf8');
+      if (!/tipo: pessoa/.test(ana) || !/## Fatos[\s\S]*— fonte: \[\[Agentudo\/Entrada\/\d{4}-\d{2}-\d{2}\//.test(ana) || !ana.includes('[[Agentudo/Projetos/Projeto Alfa|Projeto Alfa]]')) throw new Error(ana);
+      if (!/aliases: \["(ANA|Aninha)"/.test(ana) || (ana.match(/"ana"/gi) || []).length > 1) throw new Error(`apelidos: ${ana.split('\n')[2]}`);
+      // reprocessar o mesmo material não duplica fato+fonte
+      const reg = store.readJson('entrada.json', []); for (const it of reg) it.processado = false; store.writeJson('entrada.json', reg);
+      await org.organizar({ completar: falso });
+      const ana2 = fs.readFileSync(path.join(vtmp, 'Agentudo', 'Pessoas', 'Ana Souza.md'), 'utf8');
+      if ((ana2.match(/Ana lidera o Projeto Alfa/g) || []).length !== 3) throw new Error('fatos duplicados (esperado 1 por fonte)');
+      const pend = fs.readFileSync(path.join(vtmp, 'Agentudo', 'Pendências.md'), 'utf8');
+      if (!/## Ana Souza\n- \[ \] Enviar proposta \(prazo: 2026-12-10\)/.test(pend) || (pend.match(/Enviar proposta/g) || []).length !== 1) throw new Error(pend);
+      if (!fs.readFileSync(path.join(vtmp, 'Agentudo', 'Índice da memória.md'), 'utf8').includes('[[Agentudo/Pessoas/Ana Souza|Ana Souza]]')) throw new Error('índice');
+      if (dec.listar({ tipo: 'decisao' }).filter((d) => d.decisao === 'Usar o fornecedor B').length !== 1) throw new Error('decisão extraída');
+    });
+    await t('memória: resposta salva com links', () => {
+      const r = org.salvarResposta({ pergunta: 'Quem lidera o Alfa?', resposta: 'A Ana.', fontes: ['memória: Agentudo/Pessoas/Ana Souza.md', 'https://exemplo.com'] });
+      const txt = fs.readFileSync(path.join(vtmp, r.caminho), 'utf8');
+      if (!r.caminho.startsWith('Agentudo/Respostas/') || !txt.includes('- [[Agentudo/Pessoas/Ana Souza]]') || !txt.includes('## Pergunta')) throw new Error(txt);
+    });
+    await t('memória: ocultar dados ao salvar nota', () => {
+      memory.salvarConfigMemoria({ ocultarDadosPessoais: true, excecoes: 'eu@meu.com' });
+      const r = memory.saveNote({ titulo: 'Contato', conteudo: 'ana@x.com e eu@meu.com' });
+      const txt = fs.readFileSync(path.join(vtmp, r.caminho), 'utf8');
+      memory.salvarConfigMemoria({ ocultarDadosPessoais: false });
+      if (txt.includes('ana@x.com') || !txt.includes('eu@meu.com')) throw new Error(txt);
+    });
+    await t('decisões e previsões: registrar, vencer, conferir', () => {
+      const p = dec.registrar({ tipo: 'previsao', previsao: 'O Reels vai passar de 10 mil views', confianca: 70, conferirEm: '2020-01-01' });
+      if (!dec.vencidas().some((x) => x.id === p.id)) throw new Error('não venceu');
+      const c = dec.conferir(p.id, { status: 'errou', resultado: '6 mil', aprendizado: 'Gancho fraco' });
+      if (c.status !== 'errou' || dec.vencidas().some((x) => x.id === p.id)) throw new Error('conferir');
+      const nota = fs.readFileSync(path.join(vtmp, c.nota), 'utf8');
+      if (!nota.includes('Gancho fraco') || !nota.includes('status: errou')) throw new Error(nota);
+      let aceitou = false; try { dec.conferir(p.id, { status: 'revisada' }); aceitou = true; } catch {}
+      if (aceitou) throw new Error('aceitou status inválido');
+      dec.remover(p.id);
+      if (dec.listar({ status: 'todas' }).some((x) => x.id === p.id)) throw new Error('remover');
+    });
+    await t('memória: conversa marcada vai para a caixa de entrada', async () => {
+      store.writeJson('conversas.json', [{ id: 'c1', titulo: 'Plano de dezembro', mensagens: [{ role: 'user', content: 'Vamos lançar dia 10' }, { role: 'assistant', content: 'Combinado' }] }]);
+      org.api['memoria.marcarConversa']('c1');
+      const r = await org.coletarNovidades();
+      const r2 = await org.coletarNovidades();
+      if (r.conversas !== 1 || r2.conversas !== 0 || !store.readJson('conversas.json', [])[0].memoriaColetada) throw new Error(JSON.stringify(r));
+    });
+    await t('memória: painel', () => {
+      memory.buildIndex(true);
+      const p = org.painel();
+      if (p.paginasPorTipo.pessoa !== 1 || p.wikiLinks < 3 || p.semanas.length !== 12 || !p.maisLigadas.length || p.respostasSalvas !== 1 || p.entrada.pendentes !== 1) throw new Error(JSON.stringify({ ...p, semanas: undefined }));
+    });
+    // devolve permissão de escrita aos originais para a limpeza da pasta temporária
+    const liberar = (d) => { try { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const f = path.join(d, e.name); if (e.isDirectory()) liberar(f); else fs.chmodSync(f, 0o666); } } catch {} };
+    liberar(entradaAbs);
+  }
 
   console.log(falhas ? `\n${falhas} falha(s)` : '\nTudo certo.');
   fs.rmSync(tmp, { recursive: true, force: true });

@@ -1,5 +1,7 @@
 import { h, api, on, icone } from './lib.js';
 import inicio from './views/inicio.js';
+import mesa from './views/mesa.js';
+import rotinas from './views/rotinas.js';
 import chat from './views/chat.js';
 import memoria from './views/memoria.js';
 import calendario from './views/calendario.js';
@@ -17,10 +19,12 @@ import { boasVindas } from './views/onboarding.js';
 const ROTAS = [
   { sec: null, id: 'inicio', ic: 'inicio', nome: 'Início', view: inicio },
   { sec: null, id: 'chat', ic: 'chat', nome: 'Conversar', view: chat, cheia: true },
+  { sec: null, id: 'mesa', ic: 'mesa', nome: 'Mesa de aprovação', view: mesa },
   { sec: null, id: 'agentes', ic: 'pessoa', nome: 'Agentes', view: agentes },
   { sec: null, id: 'memoria', ic: 'memoria', nome: 'Memória', view: memoria },
   { sec: 'Organização', id: 'calendario', ic: 'calendario', nome: 'Calendário editorial', view: calendario },
   { sec: 'Organização', id: 'agenda', ic: 'agenda', nome: 'Agenda e reuniões', view: agenda },
+  { sec: 'Organização', id: 'rotinas', ic: 'rotina', nome: 'Rotinas', view: rotinas },
   { sec: 'Conteúdo', id: 'marketing', ic: 'marketing', nome: 'Marketing', view: marketing },
   { sec: 'Conteúdo', id: 'estudio', ic: 'estudio', nome: 'Estúdio', view: estudio, oculta: true }, // fora do menu; aberta pelo chat
   { sec: 'Conteúdo', id: 'referencias', ic: 'referencias', nome: 'Referências', view: referencias },
@@ -44,6 +48,7 @@ async function agentes(el, ctx) {
 }
 
 let atual = null;
+let pendentesMesa = 0;
 let limpar = null;
 
 export async function aplicarTema() {
@@ -79,7 +84,8 @@ function sidebar() {
   for (const r of ROTAS) {
     if (r.oculta) continue;
     if (r.sec !== sec) { sec = r.sec; if (sec) side.append(h('div', { class: 'nav-sec' }, h('span', {}, sec))); }
-    side.append(h('button', { class: `nav ${atual === r.id ? 'on' : ''}`, title: r.nome, onclick: () => ir(r.id) }, h('span', { class: 'ic' }, icone(r.ic)), h('span', { class: 'nav-txt' }, r.nome)));
+    side.append(h('button', { class: `nav ${atual === r.id ? 'on' : ''}`, title: r.nome, onclick: () => ir(r.id) }, h('span', { class: 'ic' }, icone(r.ic)), h('span', { class: 'nav-txt' }, r.nome),
+      r.id === 'mesa' && pendentesMesa ? h('span', { class: 'nav-badge' }, pendentesMesa > 99 ? '99+' : pendentesMesa) : null));
   }
 }
 
@@ -100,7 +106,10 @@ export async function ir(id, params) {
 window.addEventListener('DOMContentLoaded', async () => {
   const c = await aplicarTema();
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', aplicarTema);
-  on('navegar', (rota) => ir(rota));
+  on('navegar', (x) => (typeof x === 'string' ? ir(x) : ir(x?.rota, x?.params)));
+  const contarMesa = () => api('mesa.pendentes').then((n) => { if (n !== pendentesMesa) { pendentesMesa = n; sidebar(); } }).catch(() => {});
+  on('mesa', (d) => { pendentesMesa = d?.pendentes ?? pendentesMesa; sidebar(); });
+  contarMesa(); setInterval(contarMesa, 60_000);
   const faixa = (st) => {
     document.querySelector('.faixa-atualizacao')?.remove();
     if (st?.estado !== 'pronta' && st?.estado !== 'disponivel') return;

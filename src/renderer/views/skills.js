@@ -12,7 +12,7 @@ export default async function skills(el, { ir }) {
     sw(cfg.skills?.copiarParaClaude, async (v) => { const r = await tentar(() => api('config.set', { skills: { copiarParaClaude: v } })); if (r) toast(v ? 'Novas instalações também vão para ~/.claude/skills' : 'Novas instalações ficam só no Agentudo'); }),
     h('span', { class: 'small' }, 'Ao instalar, salvar também em ~/.claude/skills'));
   el.append(pageHead('Skills', 'Habilidades que o Agentudo usa automaticamente quando a tarefa pede. Ative, desative ou instale novas do catálogo.', copiarAuto, busca), h('div', { style: { marginBottom: '14px' } }, tabs), corpo);
-  const desenharTabs = () => { tabs.innerHTML = ''; for (const [k, l] of [['minhas', 'Minhas skills'], ['catalogo', 'Catálogo (GitHub)']]) tabs.append(h('button', { class: `tab ${aba === k ? 'on' : ''}`, onclick: () => { aba = k; desenharTabs(); render(); } }, l)); };
+  const desenharTabs = () => { tabs.innerHTML = ''; for (const [k, l] of [['minhas', 'Minhas skills'], ['jeito', 'Seu jeito'], ['catalogo', 'Catálogo (GitHub)']]) tabs.append(h('button', { class: `tab ${aba === k ? 'on' : ''}`, onclick: () => { aba = k; desenharTabs(); render(); } }, l)); };
   busca.addEventListener('input', () => render());
 
   // Redesenha sem pular para o topo: guarda e restaura a rolagem da área principal.
@@ -26,9 +26,53 @@ export default async function skills(el, { ir }) {
     }
   }
 
+  // Seu jeito: regras e skills que o Agentudo aprendeu com você (botão "Ensinar" nas respostas e na Mesa).
+  async function desenharJeito(q) {
+    const [regras, pessoais] = await Promise.all([api('aprendizado.regras'), api('aprendizado.skills')]);
+    const filtra = (t) => !q || String(t).toLowerCase().includes(q);
+    const novaRegra = () => editarRegra({});
+    corpo.append(h('p', { class: 'small muted' }, 'O que o Agentudo aprendeu com você. As regras ativas valem em todas as conversas e têm prioridade sobre as skills genéricas. Para ensinar, use "Ensinar" embaixo de uma resposta.'));
+    const cardR = h('div', { class: 'card', style: { marginBottom: '14px' } }, h('div', { class: 'row between' }, h('h2', {}, `Regras (${regras.length})`), h('button', { class: 'btn sm', onclick: novaRegra }, 'Nova regra')));
+    const rs = regras.filter((r) => filtra(r.texto + r.escopo));
+    if (!rs.length) cardR.append(empty('lampada', 'Nenhuma regra ainda. Ex.: "Em legendas de Reels, no máximo 6 palavras por linha, tudo em minúsculas."'));
+    else cardR.append(h('div', { class: 'list' }, rs.map((r) => h('div', { class: 'li' },
+      h('div', { class: 'grow' }, h('div', { class: 't', style: { whiteSpace: 'pre-wrap', fontWeight: 600 } }, r.texto), h('div', { class: 'd' }, [r.escopo, r.origem === 'usuario' ? null : r.origem].filter(Boolean).join(' · '))),
+      sw(r.ativa, async (v) => { await api('aprendizado.alternarRegra', r.id, v); toast(v ? 'Regra ativa' : 'Regra pausada'); }),
+      h('button', { class: 'btn sm ghost', onclick: () => editarRegra(r) }, 'Editar'),
+      h('button', { class: 'btn sm ghost', onclick: async () => { if (await confirmar('Apagar esta regra?')) { await api('aprendizado.removerRegra', r.id); render(); } } }, 'Apagar')))));
+    const cardS = h('div', { class: 'card' }, h('div', { class: 'row between' }, h('h2', {}, `Suas skills (${pessoais.length})`), h('button', { class: 'btn sm', onclick: () => editarSkill({}) }, 'Nova skill')));
+    const ss = pessoais.filter((x) => filtra(x.nome + x.descricao));
+    if (!ss.length) cardS.append(empty('skills', 'Nenhuma skill sua ainda. Quando um método seu se repete (ex.: seu jeito de legendar Reels), o Agentudo propõe guardar.'));
+    else cardS.append(h('div', { class: 'list' }, ss.map((x) => h('div', { class: 'li' },
+      h('div', { class: 'grow' }, h('div', { class: 't' }, x.nome), h('div', { class: 'd' }, x.descricao)),
+      h('button', { class: 'btn sm ghost', onclick: () => editarSkill(x) }, 'Editar'),
+      h('button', { class: 'btn sm ghost', onclick: async () => { if (await confirmar(`Apagar a skill “${x.nome}”?`)) { await api('aprendizado.removerSkill', x.nome); render(); } } }, 'Apagar')))));
+    corpo.append(cardR, cardS);
+  }
+  function editarRegra(r) {
+    modal((fechar) => {
+      const texto = h('textarea', { rows: 4 }); texto.value = r.texto || '';
+      const escopo = input(r.escopo || '', { placeholder: 'assunto (ex.: legendas de Reels)' });
+      return [h('h2', {}, r.id ? 'Editar regra' : 'Nova regra'), texto, h('div', { style: { marginTop: '8px' } }, escopo),
+        h('div', { class: 'row', style: { justifyContent: 'flex-end', marginTop: '10px' } }, h('button', { class: 'btn', onclick: fechar }, 'Cancelar'),
+          h('button', { class: 'btn pri', onclick: async () => { const ok = await tentar(() => api('aprendizado.salvarRegra', { id: r.id, texto: texto.value, escopo: escopo.value }), 'Regra salva'); if (ok) { fechar(); render(); } } }, 'Salvar'))];
+    });
+  }
+  function editarSkill(x) {
+    modal((fechar) => {
+      const nome = input(x.nome || '', { placeholder: 'Nome (ex.: Legendar Reels do meu jeito)', disabled: Boolean(x.nome) });
+      const desc = input(x.descricao || '', { placeholder: 'Quando usar' });
+      const ins = h('textarea', { rows: 14 }); ins.value = x.instrucoes || '';
+      return [h('h2', {}, x.nome ? 'Editar skill' : 'Nova skill'), nome, h('div', { style: { margin: '8px 0' } }, desc), ins,
+        h('div', { class: 'row', style: { justifyContent: 'flex-end', marginTop: '10px' } }, h('button', { class: 'btn', onclick: fechar }, 'Cancelar'),
+          h('button', { class: 'btn pri', onclick: async () => { const ok = await tentar(() => api('aprendizado.salvarSkill', { nome: nome.value, descricao: desc.value, instrucoes: ins.value }), 'Skill salva'); if (ok) { fechar(); render(); } } }, 'Salvar'))];
+    }, { largo: true });
+  }
+
   async function desenhar() {
     corpo.innerHTML = '';
     const q = busca.value.trim().toLowerCase();
+    if (aba === 'jeito') { await desenharJeito(q); return; }
     if (aba === 'minhas') {
       const lista = (await api('skills.listar')).filter((s) => !q || (s.nome + s.descricao).toLowerCase().includes(q));
       const grupos = {};

@@ -1,6 +1,7 @@
 import { h, icone, api, on, pageHead, sw, opt, field, input, select, tentar, toast } from '../lib.js';
 import { aplicarTema } from '../app.js';
 import { cartoesContas } from './ia-contas.js';
+import { eventoParaAcelerador, mostrarAcelerador } from '../acelerador.js';
 
 export default async function config(el, { params }) {
   let aba = params?.aba || 'geral';
@@ -31,6 +32,7 @@ export default async function config(el, { params }) {
         opt('Abrir com o computador', 'O Agentudo inicia minimizado na bandeja para enviar lembretes.', sw(c.iniciarComSistema, (v) => set({ iniciarComSistema: v }))),
         opt('Pasta de dados', 'Onde ficam configurações, calendário e conversas (sem nuvem).', h('button', { class: 'btn sm', onclick: () => api('sistema.abrir', c.dados) }, 'Abrir pasta')),
       );
+      corpo.append(await secaoAtalho(c.plataforma));
     } else if (aba === 'ia') {
       const MODOS = [['claude-conta', 'Conta do Claude (sem chave)'], ['chatgpt-conta', 'Conta do ChatGPT (sem chave)'], ['claude', 'Chave de API do Claude'], ['openai', 'Chave de API do ChatGPT']];
       let atual = c.provider;
@@ -143,6 +145,42 @@ export default async function config(el, { params }) {
         h('div', { class: 'row', style: { marginTop: '10px' } }, h('button', { class: 'btn ghost', onclick: () => api('sistema.link', 'https://github.com/TomazVC/agentudo/releases') }, 'Ver versões no GitHub')),
       );
     }
+  }
+  // Atalho global: abre a caixinha do Agentudo por cima de qualquer janela.
+  async function secaoAtalho(plataforma) {
+    const box = h('div', { style: { marginTop: '18px' } });
+    let gravando = null;
+    const desenhar = async (st) => {
+      if (!st) st = await api('atalho.config').catch(() => null);
+      box.innerHTML = '';
+      if (!st) { box.append(h('p', { class: 'small muted' }, 'Atalho global indisponível nesta versão.')); return; }
+      const status = !st.ativo ? h('span', { class: 'pill' }, 'desligado') : st.registrado ? h('span', { class: 'pill ok' }, 'funcionando') : h('span', { class: 'pill err' }, 'em uso por outro programa');
+      const campo = input(mostrarAcelerador(st.tecla, plataforma), { readOnly: true, style: { width: '220px' }, title: st.tecla });
+      const btnGravar = h('button', { class: 'btn sm', onclick: () => iniciarGravacao(campo, btnGravar) }, 'Gravar atalho');
+      box.append(
+        h('h3', { style: { margin: '0 0 4px' } }, 'Atalho global'),
+        opt('Abrir o Agentudo de qualquer lugar', 'Um atalho de teclado abre uma caixinha por cima de qualquer janela para pedir algo, com a tela e arquivos junto.', sw(st.ativo, async (v) => desenhar(await tentar(() => api('atalho.definir', { ativo: v }))))),
+        opt(h('span', {}, 'Combinação de teclas ', status), 'Clique em "Gravar atalho" e pressione a combinação (Esc cancela).', h('div', { class: 'row', style: { flexWrap: 'nowrap' } }, campo, btnGravar)),
+      );
+    };
+    const iniciarGravacao = (campo, btn) => {
+      if (gravando) return;
+      campo.value = 'Pressione as teclas…'; btn.textContent = 'Gravando…'; btn.disabled = true;
+      gravando = async (e) => {
+        if (!box.isConnected) return parar();
+        e.preventDefault(); e.stopPropagation();
+        if (e.key === 'Escape') { parar(); return desenhar(); }
+        const tecla = eventoParaAcelerador(e, plataforma);
+        if (!tecla) return; // só modificadores até agora
+        parar();
+        const r = await tentar(() => api('atalho.definir', { tecla, ativo: true }), `Atalho definido: ${mostrarAcelerador(tecla, plataforma)}`);
+        desenhar(r || undefined);
+      };
+      const parar = () => { document.removeEventListener('keydown', gravando, true); gravando = null; };
+      document.addEventListener('keydown', gravando, true);
+    };
+    await desenhar();
+    return box;
   }
   async function painelAtualizacao() {
     const box = h('div', { class: 'card flat', style: { marginTop: '12px' } });

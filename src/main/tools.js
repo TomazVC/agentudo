@@ -61,7 +61,17 @@ const DEFS = [
   { name: 'enviar_notificacao', description: 'Mostra uma notificação no computador agora.', parameters: S({ titulo: str('título'), mensagem: str('mensagem') }, ['titulo', 'mensagem']) },
 ];
 
-function definicoes() { return DEFS; }
+// Módulos com ferramentas próprias (cada um exporta ferramentas: [{ name, description, parameters, executar(args, ctx) }]).
+const MODULOS = ['./mesa', './rotinas', './aprendizado', './memoria-org', './decisoes', './equipe', './youtube-canal'];
+function extras() {
+  const out = [];
+  for (const m of MODULOS) { try { out.push(...(require(m).ferramentas || [])); } catch (e) { if (e.code !== 'MODULE_NOT_FOUND') console.error(m, e.message); } }
+  return out;
+}
+function definicoes() { return [...DEFS, ...extras().map(({ name, description, parameters }) => ({ name, description, parameters }))]; }
+
+const AVISO_AUTOMATICO = 'Execução automática (sem o usuário presente): não executo ações externas sozinho. Use propor_para_aprovacao para deixar isso pronto na Mesa de aprovação.';
+const PRECISA_CONFIRMAR = new Set(['registrar_checkpoint', 'remover_item_calendario', 'criar_evento_agenda', 'enviar_email', 'publicar']);
 
 async function eventosAgenda({ de, ate }) {
   const google = require('./integrations/google');
@@ -74,7 +84,10 @@ async function eventosAgenda({ de, ate }) {
   return { eventos: out, avisos };
 }
 
-async function executar(nome, a = {}) {
+async function executar(nome, a = {}, ctx = {}) {
+  if (ctx.automatico && PRECISA_CONFIRMAR.has(nome)) return { erro: AVISO_AUTOMATICO };
+  const extra = extras().find((f) => f.name === nome);
+  if (extra) { try { return (await extra.executar(a || {}, ctx)) ?? { ok: true }; } catch (e) { return { erro: e.message }; } }
   try {
     switch (nome) {
       case 'buscar_memoria': return { resultados: memory.search(a.consulta, a.limite || 8) };

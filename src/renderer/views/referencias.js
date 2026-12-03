@@ -30,13 +30,70 @@ export default async function referencias(el, { ir }) {
     }
   };
 
+  // ---- estudar um canal inteiro do YouTube (legendas do próprio YouTube, sem baixar os vídeos) ----
+  const canalUrl = input('', { placeholder: 'https://www.youtube.com/@canal ou @canal' });
+  const canalQtd = h('input', { type: 'number', min: 1, max: 50, value: 15, style: { width: '90px' } });
+  const canalBar = barra(); canalBar.style.display = 'none';
+  const canalEtapa = h('div', { class: 'small muted' });
+  const canalResultado = h('div');
+  const canalBtn = h('button', { class: 'btn pri' }, 'Estudar canal');
+  canalBtn.onclick = async () => {
+    const url = canalUrl.value.trim();
+    if (!url) return toast('Cole o link ou o @ do canal', 'err');
+    const limite = Math.max(1, Math.min(50, Math.round(Number(canalQtd.value) || 15)));
+    canalBtn.disabled = true; canalResultado.innerHTML = ''; canalBar.style.display = 'block'; canalBar.set(1);
+    canalEtapa.textContent = 'Começando...';
+    const job = novoJob();
+    const off = on('progresso', (p) => { if (p.job !== job) return; canalBar.set(p.pct); if (p.msg) canalEtapa.textContent = p.msg; });
+    const r = await tentar(() => api('youtube.estudarCanal', { url, limite }, job));
+    off(); canalBtn.disabled = false; canalBar.style.display = 'none'; canalEtapa.textContent = '';
+    if (r) {
+      toast(`Canal ${r.canal.nome} estudado`);
+      mostrarCanal(r, canalResultado);
+      carregar();
+    }
+  };
+
+  function abrirNota(caminho) {
+    modal((f) => {
+      const corpo = h('div', {}, h('p', { class: 'small muted' }, 'Carregando...'));
+      api('memoria.ler', caminho).then((texto) => { corpo.innerHTML = ''; corpo.append(md((texto || 'Nota vazia.').replace(/^---[\s\S]*?---\n/, ''))); }).catch(() => { corpo.textContent = 'Não consegui abrir a nota.'; });
+      return [h('div', { class: 'row between' }, h('span', { class: 'small muted' }, caminho), h('div', { class: 'row' },
+        h('button', { class: 'btn sm', onclick: () => api('memoria.abrirNoObsidian', caminho) }, 'Abrir no Obsidian'),
+        h('button', { class: 'btn sm', onclick: f }, 'Fechar'))), corpo];
+    }, { largo: true });
+  }
+
+  function mostrarCanal(r, alvo) {
+    alvo.innerHTML = '';
+    const semTexto = r.videos.filter((v) => !v.via).length;
+    alvo.append(h('div', { class: 'card', style: { marginTop: '14px' } },
+      h('div', { class: 'row between' }, h('h2', {}, `Playbook do canal ${r.canal.nome}`), h('span', { class: 'pill' }, `${r.videos.length} vídeos`)),
+      h('p', { class: 'small muted' }, r.frequencia?.texto || ''),
+      r.nota ? h('p', { class: 'small muted' }, `Salvo na memória em ${r.pasta}`) : h('p', { class: 'small muted' }, 'O playbook ficou na biblioteca de referências, mas não foi salvo na memória.'),
+      semTexto ? h('p', { class: 'small muted' }, `${semTexto} vídeo(s) sem legenda nem transcrição: foram resumidos só pelo título e pela descrição.`) : null,
+      (r.avisos || []).length ? h('details', {}, h('summary', { class: 'small' }, `Avisos (${r.avisos.length})`), h('ul', { class: 'small muted' }, ...r.avisos.map((a) => h('li', {}, a)))) : null,
+      h('div', { class: 'row', style: { margin: '10px 0' } },
+        r.nota ? h('button', { class: 'btn', onclick: () => abrirNota(r.nota) }, 'Abrir playbook') : null,
+        h('button', { class: 'btn', onclick: () => api('sistema.link', r.canal.url) }, 'Ver canal no YouTube'),
+        h('button', { class: 'btn', onclick: () => ir('chat', { rascunho: `Use o playbook do canal ${r.canal.nome}${r.nota ? ` (nota ${r.nota})` : ''} para criar um roteiro sobre ` }) }, 'Criar roteiro com este playbook')),
+      md(r.playbook)));
+  }
+
+  const cartaoCanal = h('div', { class: 'card' },
+    h('h2', {}, 'Estudar canal do YouTube'),
+    h('p', { class: 'small muted' }, 'O Agentudo lê as legendas dos vídeos mais recentes, resume cada um e monta um playbook do canal: ganchos, estruturas, formatos, temas, títulos, frequência e ideias adaptadas para você. Leva cerca de meio minuto por vídeo.'),
+    canalUrl,
+    h('div', { class: 'row', style: { marginTop: '10px', alignItems: 'center' } }, h('span', { class: 'small' }, 'Quantos vídeos recentes'), canalQtd, canalBtn),
+    canalBar, canalEtapa, canalResultado);
+
   el.append(
     pageHead('Referências', 'Envie um vídeo de referência: o Agentudo assiste, entende o gancho, a estrutura, o ritmo de edição e o áudio — e guarda um playbook replicável na memória.'),
     h('div', { class: 'grid g2', style: { alignItems: 'start' } },
       h('div', { class: 'stack' },
         h('div', { class: 'card' }, dropZone('Solte o vídeo de referência (Reels, TikTok, YouTube baixado…)', [{ name: 'Vídeo', extensions: ['mp4', 'mov', 'm4v', 'webm', 'mkv'] }], (f) => { arquivo = f; info.textContent = f; }), info, h('div', { style: { height: '10px' } }), contexto,
           h('div', { style: { height: '10px' } }), h('div', { class: 'f' }, h('span', {}, 'Guardar na pasta'), pastaNova)),
-        h('div', { class: 'row' }, btn), bar, etapa, resultado),
+        h('div', { class: 'row' }, btn), bar, etapa, resultado, cartaoCanal),
       h('div', { class: 'card' },
         h('div', { class: 'row between' }, h('h2', {}, 'Biblioteca de referências'), h('div', { class: 'row' },
           h('button', { class: 'btn sm', onclick: () => novaPasta() }, 'Nova pasta'),
@@ -46,6 +103,17 @@ export default async function referencias(el, { ir }) {
 
   function mostrar(r, alvo) {
     alvo.innerHTML = '';
+    if (r.tipo === 'canal-youtube') {
+      alvo.append(h('div', { class: 'card', style: { marginTop: '14px' } },
+        h('div', { class: 'row between' }, h('h2', {}, r.titulo), h('span', { class: 'pill' }, `${r.videos || 0} vídeos`)),
+        r.nota ? h('p', { class: 'small muted' }, `Salvo na memória: ${r.nota}`) : null,
+        h('div', { class: 'row', style: { margin: '10px 0' } },
+          r.nota ? h('button', { class: 'btn', onclick: () => abrirNota(r.nota) }, 'Abrir playbook') : null,
+          r.url ? h('button', { class: 'btn', onclick: () => api('sistema.link', r.url) }, 'Ver canal no YouTube') : null,
+          h('button', { class: 'btn', onclick: () => ir('chat', { rascunho: `Use o playbook "${r.titulo}"${r.nota ? ` (nota ${r.nota})` : ''} para criar um roteiro sobre ` }) }, 'Criar roteiro com este playbook')),
+        md(r.analise)));
+      return;
+    }
     alvo.append(h('div', { class: 'card', style: { marginTop: '14px' } },
       h('div', { class: 'row between' }, h('h2', {}, r.titulo), h('div', { class: 'row' }, h('span', { class: 'pill' }, `${Math.round(r.duracao)} s`), h('span', { class: 'pill' }, `${r.cortesPorMinuto} cortes/min`))),
       r.nota ? h('p', { class: 'small muted' }, `Salvo na memória: ${r.nota}`) : null,
@@ -124,7 +192,7 @@ export default async function referencias(el, { ir }) {
         onchange: async (e) => { if (await tentar(() => api('referencias.mover', r.id, e.target.value || null))) carregar(); },
       });
       lista.append(h('div', { class: 'li', style: { cursor: 'pointer' }, onclick: () => modal((f) => { const box = h('div'); mostrar(r, box); return [h('div', { class: 'row', style: { justifyContent: 'flex-end' } }, h('button', { class: 'btn sm', onclick: f }, 'Fechar')), box]; }, { largo: true }) },
-        icone('filme'), h('div', { class: 'grow' }, h('div', { class: 't' }, r.titulo), h('div', { class: 'd' }, `${fmtData(r.em)} · ${Math.round(r.duracao)} s · ${r.cortesPorMinuto} cortes/min`)), mov));
+        icone('filme'), h('div', { class: 'grow' }, h('div', { class: 't' }, r.titulo), h('div', { class: 'd' }, r.tipo === 'canal-youtube' ? `${fmtData(r.em)} · canal do YouTube · ${r.videos || 0} vídeos` : `${fmtData(r.em)} · ${Math.round(r.duracao)} s · ${r.cortesPorMinuto} cortes/min`)), mov));
     }
   }
   carregar();

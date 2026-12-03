@@ -41,6 +41,15 @@ function titleOf(text, file) {
   return m ? m[1].trim() : path.basename(file, '.md');
 }
 
+// Alvos dos wiki-links [[alvo|apelido]] de um texto (sem apelido e sem #seção).
+function wikiLinks(text) {
+  const out = [];
+  const re = /\[\[([^\]\r\n]+?)\]\]/g;
+  let m;
+  while ((m = re.exec(text))) { const alvo = m[1].split('|')[0].split('#')[0].trim(); if (alvo) out.push(alvo); }
+  return out;
+}
+
 function buildIndex(force = false) {
   const root = vaultRoot();
   if (!force && index.root === root && Date.now() - index.at < 60_000) return index;
@@ -56,8 +65,8 @@ function buildIndex(force = false) {
       const toks = tokens(title + ' ' + title + ' ' + rel + ' ' + text);
       for (const t of toks) tf.set(t, (tf.get(t) || 0) + 1);
       for (const t of tf.keys()) df.set(t, (df.get(t) || 0) + 1);
-      let mtime = 0; try { mtime = fs.statSync(f).mtimeMs; } catch {}
-      docs.push({ rel, title, tf, len: toks.length, mtime, size: text.length });
+      let mtime = 0, criado = 0; try { const st = fs.statSync(f); mtime = st.mtimeMs; criado = st.birthtimeMs || st.ctimeMs || mtime; } catch {}
+      docs.push({ rel, title, tf, len: toks.length, mtime, criado, size: text.length, links: wikiLinks(text) });
     }
   }
   const avgLen = docs.reduce((a, d) => a + d.len, 0) / (docs.length || 1);
@@ -127,7 +136,40 @@ function hoje() {
 
 const SEGREDO = /(sk-[a-z0-9_-]{16,}|sk-ant-[a-z0-9_-]{16,}|xox[abp]-[a-z0-9-]+|ghp_[a-z0-9]{20,}|AIza[0-9a-z_-]{30,}|EAA[a-z0-9]{40,}|-----BEGIN [A-Z ]*PRIVATE KEY-----)/i;
 
+// ---- privacidade: ocultar dados pessoais (configuração em memoria-config.json) ----
+const CONFIG_PADRAO = { ocultarDadosPessoais: false, excecoes: [], coletarEmails: false, autoOrganizar: true };
+function configMemoria() { return { ...CONFIG_PADRAO, ...store.readJson('memoria-config.json', {}) }; }
+function salvarConfigMemoria(patch = {}) {
+  const atual = configMemoria();
+  const novo = { ...atual };
+  for (const k of Object.keys(CONFIG_PADRAO)) if (patch[k] !== undefined) novo[k] = patch[k];
+  if (!Array.isArray(novo.excecoes)) novo.excecoes = String(novo.excecoes || '').split(/[,;\n]/);
+  novo.excecoes = novo.excecoes.map((x) => String(x).trim()).filter(Boolean);
+  for (const k of ['ocultarDadosPessoais', 'coletarEmails', 'autoOrganizar']) novo[k] = Boolean(novo[k]);
+  store.writeJson('memoria-config.json', novo);
+  return novo;
+}
+
+const PADROES_PESSOAIS = [
+  [/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '[e-mail oculto]'],
+  [/\b\d{2}\.?\d{3}\.?\d{3}\/\d{4}-?\d{2}\b/g, '[documento oculto]'], // CNPJ
+  [/\b\d{3}\.\d{3}\.\d{3}-\d{2}\b/g, '[documento oculto]'], // CPF formatado
+  [/(?:\+55[\s-]?)?(?:\(\d{2}\)|\b\d{2})[\s-]?9?\d{4}[\s.-]?\d{4}\b/g, '[telefone oculto]'], // (11) 98765-4321, 11 98765 4321, +55 11987654321
+  [/\b9\d{4}-\d{4}\b/g, '[telefone oculto]'], // celular sem DDD
+];
+// Troca e-mails, telefones e CPF/CNPJ por marcadores, mantendo o que estiver nas exceções.
+function mascarar(texto, excecoes = configMemoria().excecoes) {
+  if (!texto) return texto;
+  const exc = (excecoes || []).map((e) => String(e).trim().toLowerCase()).filter(Boolean);
+  const manter = (v) => exc.some((e) => v.toLowerCase() === e || e.includes(v.toLowerCase()) || v.toLowerCase().includes(e));
+  let out = String(texto);
+  for (const [re, troca] of PADROES_PESSOAIS) out = out.replace(re, (v) => (manter(v) ? v : troca));
+  return out;
+}
+function mascararSeAtivo(texto) { const c = configMemoria(); return c.ocultarDadosPessoais ? mascarar(texto, c.excecoes) : texto; }
+
 function saveNote({ titulo, conteudo, pasta = 'Notas', tags = [] }) {
+  conteudo = mascararSeAtivo(String(conteudo ?? ''));
   if (!vaultOk()) throw new Error('Pasta de memória não encontrada. Ajuste o caminho em Configurações > Memória.');
   if (!store.getSettings().memoriaEscrita) throw new Error('Escrita na memória está desligada em Configurações.');
   if (SEGREDO.test(conteudo)) throw new Error('A nota parece conter uma chave ou token. Por segurança, ela não foi salva.');
@@ -223,4 +265,6 @@ function stats() {
   };
 }
 
-module.exports = { buildIndex, search, readNote, listNotes, saveNote, appendToNote, baseContext, saveCheckpoint, stats, vaultOk, hoje, slug };
+function invalidar() { index.at = 0; }
+
+module.exports = { buildIndex, search, readNote, listNotes, saveNote, appendToNote, baseContext, saveCheckpoint, stats, vaultOk, hoje, slug, norm, safePath, vaultRoot, invalidar, wikiLinks, mascarar, mascararSeAtivo, configMemoria, salvarConfigMemoria, SEGREDO };

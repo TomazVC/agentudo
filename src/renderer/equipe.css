@@ -1,0 +1,27 @@
+/* Trabalho em equipe (tela Agentes) */
+.equipe-cta { display: flex; align-items: center; justify-content: space-between; gap: 18px; margin-bottom: 18px; border-color: var(--soft); background: linear-gradient(135deg, var(--surface) 0%, var(--accent-soft) 100%); }
+.equipe-cta h2 { margin: 0 0 4px; font-size: 18px; }
+.equipe-cta p { margin: 0 0 10px; max-width: 640px; }
+.equipe-cta-txt { flex: 1; min-width: 0; }
+.equipe-avatares { display: flex; }
+.equipe-avatares .agente-ini { width: 32px; height: 32px; border-radius: 10px; font-size: 13px; border: 2px solid var(--surface); margin-left: -6px; }
+.equipe-avatares .agente-ini:first-child { margin-left: 0; }
+
+.equipe-recentes { margin-bottom: 20px; }
+.equipe-recentes h3 { font-size: 14px; margin: 0 0 8px; color: var(--muted); }
+.equipe-recente { display: grid; grid-template-columns: 1fr auto; grid-template-areas: "tit status" "quem status"; gap: 2px 12px; align-items: center; padding: 10px 14px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); cursor: pointer; margin-bottom: 6px; }
+.equipe-recente:hover { border-color: var(--soft); background: var(--surface-2); }
+.equipe-recente-tit { grid-area: tit; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.equipe-recente .small { grid-area: quem; }
+.equipe-status { grid-area: status; font-size: 12px; font-weight: 700; color: var(--muted); }
+.equipe-status.on { color: var(--warn); background: var(--warn-soft); padding: 3px 8px; border-radius: 8px; }
+
+/* modal */
+.equipe-escolha { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; margin-top: 8px; }
+.equipe-op { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius-sm); cursor: pointer; background: var(--surface); }
+.equipe-op:hover { border-color: var(--soft); }
+.equipe-op.on { border-color: var(--accent); background: var(--accent-soft); }
+.equipe-op input { margin: 0; }
+.equipe-op .agente-ini { width: 32px; height: 32px; border-radius: 10px; font-size: 13px; flex: none; }
+
+@media (max-width: 720px) { .equipe-cta { flex-direction: column; align-items: flex-start; } }

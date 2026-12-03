@@ -1,0 +1,37 @@
+/* Tela Memória: abas, caixa de entrada, painel e decisões. */
+.mem-topo { margin-bottom: 16px; }
+.mem-abas { flex-wrap: wrap; }
+.mem-corpo > .card + .card { margin-top: 16px; }
+
+.mem-entrada .mem-drop { padding: 36px 26px; margin: 6px 0 14px; }
+.mem-entrada .mem-drop .big { margin-bottom: 6px; }
+.mem-campos { align-items: start; }
+.mem-campos textarea { min-height: 150px; }
+.mem-acoes { margin: 16px 0; }
+.mem-resultado:empty { display: none; }
+.mem-resultado { margin-bottom: 16px; }
+.mem-res-card h3 { margin-bottom: 12px; }
+.mem-stat .n { font-size: 24px; font-weight: 800; }
+.mem-stat .l { color: var(--muted); font-size: 13px; }
+.mem-erros { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+
+.mem-stats { margin-bottom: 16px; }
+.mem-stats .stat .l { line-height: 1.35; }
+.mem-cresc { margin-bottom: 16px; }
+.mem-grafico { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 8px; height: 180px; align-items: end; margin-top: 12px; }
+.mem-col { display: flex; flex-direction: column; align-items: stretch; height: 100%; gap: 6px; }
+.mem-barras { flex: 1; display: flex; align-items: flex-end; justify-content: center; gap: 3px; border-bottom: 1px solid var(--line); }
+.mem-barra { width: 40%; max-width: 18px; min-height: 2px; border-radius: 4px 4px 0 0; transition: height .3s ease; }
+.mem-barra.criadas, .mem-leg.criadas { background: var(--accent); }
+.mem-barra.modificadas, .mem-leg.modificadas { background: var(--soft, var(--line)); }
+.mem-rot { text-align: center; font-size: 11px; color: var(--muted); }
+.mem-leg { display: inline-block; width: 10px; height: 10px; border-radius: 3px; }
+
+.mem-form { margin-bottom: 16px; }
+.mem-form .stack, .mem-form > label.f { margin-top: 10px; }
+.mem-form .row { margin-top: 12px; }
+.mem-sel { width: auto; min-width: 210px; }
+.mem-dec.vencida { background: var(--warn-soft); border-radius: 10px; padding-left: 10px; padding-right: 10px; }
+.mem-dec .d { white-space: normal; }
+
+.mem-exc { margin: 6px 0 10px; }

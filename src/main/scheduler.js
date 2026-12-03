@@ -52,7 +52,7 @@ async function tick(notificar) {
 
 function iniciar(notificar) {
   parar();
-  const run = () => { require('./publicacao').verificarAgendados(notificar).catch(() => {}); tick(notificar).catch(() => {}); };
+  const run = () => { require('./publicacao').verificarAgendados(notificar).catch(() => {}); tick(notificar).catch(() => {}); require('./rotinas').verificar().catch((e) => console.error('rotinas:', e.message)); };
   setTimeout(run, 10_000);
   timer = setInterval(run, 60_000);
 }
