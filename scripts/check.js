@@ -459,40 +459,25 @@ function arquivos(dir) { return fs.readdirSync(dir, { withFileTypes: true }).fla
     const cr = require('crypto');
     const wad = require('../src/main/whatsapp-dados');
     const novaChave = () => cr.randomBytes(32).toString('base64');
-    await t('whatsapp: sessão cifrada (ida e volta)', async () => {
-      const B = await import('@whiskeysockets/baileys');
-      const dir = path.join(tmp, 'wa-sessao'); const k = novaChave();
-      const a = wad.estadoCifrado(dir, k, B);
-      a.state.creds.me = { id: '5511999990000:3@s.whatsapp.net', name: 'Teste' }; a.state.creds.registered = true;
-      await a.saveCreds();
-      await a.state.keys.set({ 'pre-key': { 1: { public: Buffer.from('pub'), private: Buffer.from('priv') } }, 'app-state-sync-key': { AAA: { keyData: Buffer.from('k1') } } });
-      const b = wad.estadoCifrado(dir, k, B);
-      if (!b.state.creds.noiseKey.private.equals(a.state.creds.noiseKey.private) || b.state.creds.me.id !== a.state.creds.me.id || !b.state.creds.registered) throw new Error('creds');
-      const pk = await b.state.keys.get('pre-key', ['1', '2']);
-      if (!Buffer.from(pk['1'].private).equals(Buffer.from('priv')) || pk['2'] !== null) throw new Error('pre-key');
-      const sk = await b.state.keys.get('app-state-sync-key', ['AAA']);
-      if (!Buffer.from(sk.AAA.keyData).equals(Buffer.from('k1'))) throw new Error('app-state-sync-key');
-      for (const f of fs.readdirSync(dir)) {
-        const c = fs.readFileSync(path.join(dir, f));
-        if (f.includes('5511') || c.includes('5511999990000') || c.includes('registered') || c.includes('pre-key')) throw new Error(`texto puro em ${f}`);
-      }
-      const outra = wad.estadoCifrado(dir, novaChave(), B);
-      if (outra.state.creds.registered || outra.state.creds.me) throw new Error('chave errada abriu a sessão');
-      let abriu = false; try { wad.decifrar(fs.readFileSync(path.join(dir, wad.nomeArquivo(k, 'creds'))), novaChave(), 'creds'); abriu = true; } catch {}
-      if (abriu) throw new Error('decifrou com chave errada');
-      await b.state.keys.set({ 'pre-key': { 1: null } });
-      if ((await b.state.keys.get('pre-key', ['1']))['1'] !== null) throw new Error('remoção');
+    await t('whatsapp: cifra e chave errada', () => {
+      const dir = path.join(tmp, 'wa-cifra'); const k = novaChave();
+      wad.gravarCifrado(dir, k, 'conversas', [{ id: '5511999990000@c.us', nome: 'Teste' }]);
+      for (const f of fs.readdirSync(dir)) { const c = fs.readFileSync(path.join(dir, f)); if (f.includes('5511') || c.includes('5511999990000') || c.includes('Teste')) throw new Error(`texto puro em ${f}`); }
+      if (wad.lerConversas(dir, k)[0].nome !== 'Teste') throw new Error('ida e volta');
+      if (wad.lerConversas(dir, novaChave()).length) throw new Error('chave errada abriu');
+      if (wad.numeroDoJid('5511999990000@c.us') !== '5511999990000' || wad.numeroDoJid('123@lid') !== null || !wad.ehGrupo('1203630@g.us')) throw new Error('ids');
     });
     await t('whatsapp: só guarda mensagens das conversas liberadas', () => {
       const dir = path.join(tmp, 'wa-msgs'); const k = novaChave();
       const arm = new wad.Armazem({ dir, chave: k, permitidas: ['5511911112222@s.whatsapp.net', '1203630@g.us'] });
-      const msg = (jid, id, conteudo, i = 0, extra = {}) => ({ key: { remoteJid: jid, id, fromMe: false, ...extra }, pushName: 'Ana', messageTimestamp: 1767000000 + i, message: conteudo });
+      const msg = (chat, id, tipo, extra = {}, i = 0) => ({ id, chat, fromMe: false, autor: chat, nome: 'Ana', tipo, corpo: '', legenda: '', arquivo: '', t: 1767000000 + i, ...extra });
       arm.receber([
-        msg('5511911112222@s.whatsapp.net', 'a1', { conversation: 'oi cliente' }),
-        msg('5511900000000@s.whatsapp.net', 'b1', { conversation: 'segredo da familia' }),
-        msg('1203630@g.us', 'g1', { imageMessage: { caption: 'foto do projeto', url: 'https://mmg.whatsapp.net/x' } }, 1, { participant: '5511933334444@s.whatsapp.net' }),
-        msg('1203630@g.us', 'g2', { reactionMessage: { text: 'ok' } }, 2),
-        msg('status@broadcast', 's1', { conversation: 'status' }),
+        msg('5511911112222@s.whatsapp.net', 'a1', 'chat', { corpo: 'oi cliente' }),
+        msg('5511900000000@s.whatsapp.net', 'b1', 'chat', { corpo: 'segredo da familia' }),
+        msg('1203630@g.us', 'g1', 'image', { legenda: 'foto do projeto', autor: '5511933334444@c.us', corpo: '/9j/miniatura-base64' }, 1),
+        msg('1203630@g.us', 'g2', 'revoked', {}, 2),
+        msg('1203630@g.us', 'g3', 'e2e_notification', {}, 3),
+        msg('status@broadcast', 's1', 'chat', { corpo: 'status' }),
       ]);
       arm.gravar();
       if (fs.readdirSync(dir).length !== 2) throw new Error(`arquivos: ${fs.readdirSync(dir).length}`);
@@ -501,11 +486,11 @@ function arquivos(dir) { return fs.readdirSync(dir, { withFileTypes: true }).fla
       if (!m || m.id !== 'a1' || m.chatId !== '5511911112222@s.whatsapp.net' || m.de !== 'Ana' || m.deMim !== false || m.texto !== 'oi cliente' || m.tipo !== 'texto' || !/^\d{4}-\d\d-\d\dT/.test(m.em)) throw new Error(JSON.stringify(m));
       if (wad.lerMensagens(dir, k, '5511900000000@s.whatsapp.net').length) throw new Error('guardou conversa não liberada');
       const g = wad.lerMensagens(dir, k, '1203630@g.us');
-      if (g.length !== 1 || g[0].tipo !== 'imagem' || g[0].texto !== 'foto do projeto' || JSON.stringify(g).includes('mmg.whatsapp')) throw new Error(JSON.stringify(g));
+      if (g.length !== 1 || g[0].tipo !== 'imagem' || g[0].texto !== 'foto do projeto' || JSON.stringify(g).includes('miniatura')) throw new Error(JSON.stringify(g));
       arm.permitir(['1203630@g.us']);
       if (wad.lerMensagens(dir, k, '5511911112222@s.whatsapp.net').length || fs.readdirSync(dir).length !== 1) throw new Error('não apagou ao revogar');
-      arm.receber([msg('5511911112222@s.whatsapp.net', 'a2', { conversation: 'depois de revogar' })]);
-      arm.receber(Array.from({ length: 2100 }, (_, i) => msg('1203630@g.us', `m${i}`, { conversation: `x${i}` }, 10 + i)));
+      arm.receber([msg('5511911112222@s.whatsapp.net', 'a2', 'chat', { corpo: 'depois de revogar' })]);
+      arm.receber(Array.from({ length: 2100 }, (_, i) => msg('1203630@g.us', `m${i}`, 'chat', { corpo: `x${i}` }, 10 + i)));
       arm.gravar();
       const lg = wad.lerMensagens(dir, k, '1203630@g.us');
       if (lg.length !== 2000 || lg[lg.length - 1].texto !== 'x2099' || fs.readdirSync(dir).length !== 1) throw new Error(`limite: ${lg.length}`);
@@ -535,7 +520,7 @@ function arquivos(dir) { return fs.readdirSync(dir, { withFileTypes: true }).fla
         if (ativou) throw new Error(`ativou com ${JSON.stringify(arg)}`);
       }
       const s = await wa.api['whatsapp.status']();
-      if (wa._teste.filho() || s.ativo || s.estado !== 'desligado' || store.readJson('whatsapp-config.json', {}).ativo) throw new Error(JSON.stringify(s));
+      if (wa._teste.ligado() || s.ativo || s.estado !== 'desligado' || store.readJson('whatsapp-config.json', {}).ativo) throw new Error(JSON.stringify(s));
       const nomes = tools.definicoes().map((d) => d.name);
       for (const n of ['whatsapp_conversas', 'whatsapp_ler', 'whatsapp_buscar', 'whatsapp_sem_resposta', 'whatsapp_rascunho']) if (!nomes.includes(n)) throw new Error(`falta ${n}`);
       const r = await tools.executar('whatsapp_ler', { conversa: 'qualquer' });
@@ -547,7 +532,7 @@ function arquivos(dir) { return fs.readdirSync(dir, { withFileTypes: true }).fla
       wa._teste.definirConversas([{ id: cli, nome: 'Cliente Ana', grupo: false, ultimaEm: new Date().toISOString(), naoLidas: 1 }, { id: fam, nome: 'Mãe', grupo: false, ultimaEm: new Date().toISOString(), naoLidas: 0 }]);
       wa._teste.definirEstado({ estado: 'conectado' });
       const arm = new wad.Armazem({ dir: wa._teste.MENSAGENS, chave: k, permitidas: [cli] });
-      arm.receber([{ key: { remoteJid: cli, id: 'x1', fromMe: false }, pushName: 'Ana', messageTimestamp: Math.floor(Date.now() / 1000) - 60, message: { conversation: 'Me manda o orçamento? ana@cliente.com' } }]);
+      arm.receber([{ id: 'x1', chat: cli, fromMe: false, autor: cli, nome: 'Ana', tipo: 'chat', corpo: 'Me manda o orçamento? ana@cliente.com', t: Math.floor(Date.now() / 1000) - 60 }]);
       arm.gravar();
       if (!(await tools.executar('whatsapp_ler', { conversa: 'Cliente Ana' })).erro) throw new Error('leu sem liberar');
       wa.permitir(cli, true);
@@ -571,15 +556,18 @@ function arquivos(dir) { return fs.readdirSync(dir, { withFileTypes: true }).fla
       const ap = await mesa.aprovar(item.id);
       if (ap.resultado?.mensagem !== 'Texto copiado; envie pelo WhatsApp.') throw new Error(JSON.stringify(ap));
       if (JSON.stringify(chamadas) !== JSON.stringify([['copiar', 'Oi Ana, envio amanhã.'], ['abrir', 'https://wa.me/5511988887777?text=Oi%20Ana%2C%20envio%20amanh%C3%A3.']])) throw new Error(JSON.stringify(chamadas));
-      if (wa._teste.filho()) throw new Error('usou a conexão');
+      if (wa._teste.ligado()) throw new Error('usou a conexão');
       // grupo: só copia
       chamadas.length = 0;
       await wa.executarRascunho({ chatId: '1203630@g.us', nome: 'Grupo', numero: null, texto: 'Combinado!' });
       if (chamadas.length !== 1 || chamadas[0][0] !== 'copiar') throw new Error(JSON.stringify(chamadas));
-      // a ponte não tem nenhum caminho de envio, leitura confirmada ou presença
-      const ponte = fs.readFileSync(path.join(ROOT, 'src', 'main', 'whatsapp-ponte.js'), 'utf8');
-      if (/\b(sendMessage|readMessages|sendPresenceUpdate|sendReceipts?|relayMessage|chatModify|sendMessageAck)\b/.test(ponte)) throw new Error('a ponte chama uma função de envio');
-      if (!/markOnlineOnConnect:\s*false/.test(ponte) || !/syncFullHistory:\s*false/.test(ponte)) throw new Error('opções de discrição');
+      // a janela do WhatsApp Web não tem nenhum caminho de envio, leitura confirmada, digitação ou abertura de conversa
+      const jan = fs.readFileSync(path.join(ROOT, 'src', 'main', 'whatsapp-janela.js'), 'utf8');
+      if (/send(Text)?Msg|sendMessage|sendSeen|markSeen|markRead|sendChatState|Composing|addAndSendMsg|openChat|setActive|\.click\(|dispatchEvent|insertText|sendInputEvent/.test(jan)) throw new Error('a janela tem um caminho de envio ou de abrir conversa');
+      if (!/show: false/.test(jan) || !/will-download/.test(jan) || !/setPermissionRequestHandler\(\(_wc, _p, cb\) => cb\(false\)\)/.test(jan)) throw new Error('janela: discrição');
+      const pre = fs.readFileSync(path.join(ROOT, 'src', 'main', 'whatsapp-janela-preload.js'), 'utf8');
+      if (!/visibilityState[\s\S]*'hidden'/.test(pre) || /require\(|ipcRenderer|contextBridge/.test(pre)) throw new Error('preload: deve só esconder a página e não expor nada');
+      if (JSON.stringify(require('../package.json').dependencies).match(/baileys|libsignal/)) throw new Error('dependência GPL voltou');
       wa._teste.definirSistema(null);
       wa._teste.definirEstado({ estado: 'desligado' });
       const d = await wa.api['whatsapp.desconectar']();

@@ -81,7 +81,7 @@ function cartaoWhatsapp() {
     } else if (s.sessao) {
       // pausado (ou com erro) mas com sessão guardada: retomar não precisa de novo QR
       corpo.push(
-        s.erro ? h('p', { class: 'small wa-erro' }, s.erro) : h('p', { class: 'small muted' }, 'Pausado. A sessão continua guardada e criptografada neste computador; nada é lido enquanto está pausado.'),
+        s.erro ? h('p', { class: 'small wa-erro' }, s.erro) : h('p', { class: 'small muted' }, 'Pausado. A sessão continua guardada neste computador; nada é lido enquanto está pausado.'),
         h('p', { class: 'small muted' }, 'Lembrete: a conexão não é oficial e o WhatsApp pode suspender o número, mesmo só lendo.'),
         h('div', { class: 'row' }, acao('Retomar', conectar, 'pri'), h('button', { class: 'btn sm', onclick: escolherConversasWhatsapp }, 'Escolher conversas'), acao('Desconectar e apagar', apagar, 'danger')));
     } else {
@@ -93,7 +93,7 @@ function cartaoWhatsapp() {
         h('ul', { class: 'small muted wa-garantias' },
           h('li', {}, 'Só leitura: o Agentudo nunca envia mensagens, não marca como lidas e não aparece como online.'),
           h('li', {}, 'Você escolhe quais conversas ou grupos ele pode ler. Todas começam desligadas.'),
-          h('li', {}, 'A sessão e as mensagens ficam criptografadas neste computador, nunca num servidor.'),
+          h('li', {}, 'Usa o próprio WhatsApp Web, aberto escondido dentro do Agentudo. As mensagens lidas ficam criptografadas neste computador, nunca num servidor; a sessão fica guardada como num navegador.'),
           h('li', {}, 'Mídias não são baixadas: só textos, legendas e o tipo do arquivo.')),
         h('label', { class: 'wa-risco small' }, caixa, h('span', {}, 'Entendo o risco e quero conectar mesmo assim.')),
         h('div', { class: 'row' }, btn));

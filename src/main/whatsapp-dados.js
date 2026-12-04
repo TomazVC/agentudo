@@ -1,11 +1,10 @@
 // WhatsApp (experimental, só leitura): dados em disco, sempre criptografados.
-// Usado pelos dois lados: pelo processo principal (whatsapp.js) e pela ponte (whatsapp-ponte.js, processo filho).
+// Usado pelo processo principal (whatsapp.js), que recebe o que a janela do WhatsApp Web (whatsapp-janela.js) leu.
 //
 // - Cifra: AES-256-GCM com a chave de 32 bytes guardada no cofre do sistema (store.setSecret('whatsappChave')).
 //   Formato do arquivo: "AGW1" + iv (12) + tag (16) + dados cifrados. O nome lógico do arquivo entra como AAD,
 //   então trocar um arquivo de lugar invalida a leitura.
 // - Nomes de arquivo: HMAC do nome lógico com a chave, para não expor números de telefone no nome dos arquivos.
-// - Sessão do WhatsApp: estado de autenticação próprio (equivalente ao multi-arquivo da biblioteca), todo cifrado.
 // - Mensagens: só das conversas permitidas, só texto, legenda e o tipo da mídia (nada é baixado).
 const fs = require('fs');
 const path = require('path');
@@ -48,7 +47,7 @@ function gravarAtomico(arq, buf) {
   }
 }
 
-// Lê/grava um JSON cifrado numa pasta, pelo nome lógico. reviver/replacer opcionais (BufferJSON da biblioteca).
+// Lê/grava um JSON cifrado numa pasta, pelo nome lógico.
 function lerCifrado(pasta, chave, nome, reviver) {
   let buf;
   try { buf = fs.readFileSync(path.join(pasta, nomeArquivo(chave, nome))); } catch (e) { if (e.code === 'ENOENT') return null; throw e; }
@@ -59,97 +58,36 @@ function gravarCifrado(pasta, chave, nome, valor, replacer) {
 }
 function apagarCifrado(pasta, chave, nome) { try { fs.rmSync(path.join(pasta, nomeArquivo(chave, nome)), { force: true }); } catch {} }
 
-// ---------------- estado de autenticação cifrado ----------------
-// Recebe os utilitários da biblioteca por injeção (BufferJSON, initAuthCreds, proto), porque ela é um módulo ES.
-function estadoCifrado(pasta, chave, { BufferJSON, initAuthCreds, proto }) {
-  fs.mkdirSync(pasta, { recursive: true });
-  const ler = (nome) => lerCifrado(pasta, chave, nome, BufferJSON.reviver);
-  const gravar = (nome, v) => gravarCifrado(pasta, chave, nome, v, BufferJSON.replacer);
-  // credenciais: se existirem e não puderem ser decifradas, é erro (chave errada), não "sessão nova"
-  const creds = ler('creds') || initAuthCreds();
-  return {
-    state: {
-      creds,
-      keys: {
-        async get(tipo, ids) {
-          const out = {};
-          for (const id of ids) {
-            let v = null;
-            try { v = ler(`${tipo}/${id}`); } catch { v = null; }
-            if (v && tipo === 'app-state-sync-key' && proto?.Message?.AppStateSyncKeyData) v = proto.Message.AppStateSyncKeyData.fromObject(v);
-            out[id] = v;
-          }
-          return out;
-        },
-        async set(dados) {
-          for (const [tipo, itens] of Object.entries(dados || {})) {
-            for (const [id, v] of Object.entries(itens || {})) {
-              if (v) gravar(`${tipo}/${id}`, v); else apagarCifrado(pasta, chave, `${tipo}/${id}`);
-            }
-          }
-        },
-      },
-    },
-    async saveCreds() { gravar('creds', creds); },
-  };
-}
-function temSessao(pasta, chave) {
-  try { return Boolean(chave) && fs.existsSync(path.join(pasta, nomeArquivo(chave, 'creds'))); } catch { return false; }
-}
-
 // ---------------- mensagens: conversão do formato do WhatsApp para o nosso ----------------
-const TIPOS_MIDIA = {
-  imageMessage: 'imagem', videoMessage: 'video', audioMessage: 'audio', documentMessage: 'documento', stickerMessage: 'figurinha',
-  contactMessage: 'contato', contactsArrayMessage: 'contato', locationMessage: 'localizacao', liveLocationMessage: 'localizacao',
-  pollCreationMessage: 'enquete', pollCreationMessageV2: 'enquete', pollCreationMessageV3: 'enquete', ptvMessage: 'video',
+// Tipos de mensagem do WhatsApp Web que interessam (o resto: avisos, apagadas, reações etc. é ignorado).
+const TIPOS_WEB = {
+  image: 'imagem', video: 'video', ptv: 'video', gif: 'video', ptt: 'audio', audio: 'audio', document: 'documento', sticker: 'figurinha',
+  vcard: 'contato', multi_vcard: 'contato', location: 'localizacao', poll_creation: 'enquete',
 };
-const IGNORAR = new Set(['protocolMessage', 'reactionMessage', 'senderKeyDistributionMessage', 'messageContextInfo', 'pollUpdateMessage', 'keepInChatMessage', 'pinInChatMessage', 'encReactionMessage']);
 
-// Tira os envelopes (temporária, visualização única, editada, documento com legenda).
-function desembrulhar(m) {
-  for (let i = 0; i < 5 && m; i++) {
-    const env = m.ephemeralMessage || m.viewOnceMessage || m.viewOnceMessageV2 || m.viewOnceMessageV2Extension || m.documentWithCaptionMessage || m.editedMessage;
-    if (!env?.message) break;
-    m = env.message;
-  }
-  return m;
-}
-
-function numeroDoJid(jid) { const m = /^(\d{6,15})(?::\d+)?@s\.whatsapp\.net$/.exec(String(jid || '')); return m ? m[1] : null; }
+// Ids de conversa: 5511...@c.us (pessoa), ...@g.us (grupo). Aceita também o formato antigo @s.whatsapp.net.
+function numeroDoJid(jid) { const m = /^(\d{6,15})(?::\d+)?@(?:c\.us|s\.whatsapp\.net)$/.exec(String(jid || '')); return m ? m[1] : null; }
 function ehGrupo(jid) { return String(jid || '').endsWith('@g.us'); }
 // Conversas que nunca entram: status, transmissões e canais.
 function conversaValida(jid) { const j = String(jid || ''); return Boolean(j) && j !== 'status@broadcast' && !j.endsWith('@broadcast') && !j.endsWith('@newsletter'); }
 
 function paraIso(ts) {
-  let n = ts;
-  if (n && typeof n === 'object') n = typeof n.toNumber === 'function' ? n.toNumber() : Number(n.low ?? n);
-  n = Number(n);
+  const n = Number(ts);
   return Number.isFinite(n) && n > 0 ? new Date(n * 1000).toISOString() : new Date().toISOString();
 }
 
-// Converte uma mensagem crua do WhatsApp em { id, chatId, de, deMim, texto, tipo, em } (ou null se não interessa).
-function converter(raw) {
-  const chatId = raw?.key?.remoteJid;
-  if (!raw?.key?.id || !conversaValida(chatId) || !raw.message) return null;
-  const m = desembrulhar(raw.message);
-  if (!m) return null;
-  const chaves = Object.keys(m).filter((k) => !IGNORAR.has(k) && m[k]);
-  if (!chaves.length) return null;
-  const k = chaves.find((x) => x === 'conversation' || x === 'extendedTextMessage') || chaves.find((x) => TIPOS_MIDIA[x]) || chaves[0];
-  let texto = '', tipo = 'texto';
-  if (k === 'conversation') texto = m.conversation;
-  else if (k === 'extendedTextMessage') texto = m.extendedTextMessage.text || '';
-  else if (TIPOS_MIDIA[k]) {
-    tipo = TIPOS_MIDIA[k];
-    const x = m[k] || {};
-    texto = x.caption || (tipo === 'documento' ? x.fileName || x.title || '' : '') || (tipo === 'contato' ? x.displayName || '' : '') || (tipo === 'localizacao' ? x.name || x.address || '' : '') || (tipo === 'enquete' ? x.name || '' : '');
-  } else if (k === 'buttonsResponseMessage' || k === 'listResponseMessage' || k === 'templateButtonReplyMessage') {
-    texto = m[k].selectedDisplayText || m[k].title || m[k].selectedButtonId || '';
-  } else return null;
-  const deMim = Boolean(raw.key.fromMe);
-  const autor = ehGrupo(chatId) ? raw.key.participant || raw.participant : chatId;
-  const de = deMim ? 'Você' : (raw.pushName || raw.verifiedBizName || numeroDoJid(autor) || String(autor || '').split('@')[0] || 'Desconhecido');
-  return { id: raw.key.id, chatId, de, deMim, texto: String(texto || '').slice(0, 8000), tipo, em: paraIso(raw.messageTimestamp) };
+// Converte o que a janela leu ({ id, chat, fromMe, autor, nome, tipo, corpo, legenda, arquivo, t })
+// em { id, chatId, de, deMim, texto, tipo, em } (ou null se não interessa).
+function converter(r) {
+  if (!r?.id || !conversaValida(r.chat)) return null;
+  let tipo, texto;
+  if (r.tipo === 'chat') { tipo = 'texto'; texto = String(r.corpo || ''); if (!texto.trim()) return null; }
+  else if (TIPOS_WEB[r.tipo]) { tipo = TIPOS_WEB[r.tipo]; texto = r.legenda || (tipo === 'documento' ? r.arquivo : '') || ''; }
+  else return null;
+  const deMim = Boolean(r.fromMe);
+  const autor = ehGrupo(r.chat) ? r.autor : r.chat;
+  const de = deMim ? 'Você' : (r.nome || numeroDoJid(autor) || String(autor || '').split('@')[0] || 'Desconhecido');
+  return { id: String(r.id), chatId: r.chat, de, deMim, texto: String(texto).slice(0, 8000), tipo, em: paraIso(r.t) };
 }
 
 // Junta listas de mensagens (sem repetir id), da mais antiga para a mais nova, mantendo as mais novas.
@@ -159,8 +97,8 @@ function juntar(antigas, novas, limite = LIMITE_POR_CONVERSA) {
   return [...porId.values()].sort((a, b) => String(a.em).localeCompare(String(b.em))).slice(-limite);
 }
 
-// ---------------- armazém de mensagens (usado pela ponte) ----------------
-// Recebe mensagens cruas e grava só as das conversas permitidas. As demais são descartadas na hora,
+// ---------------- armazém de mensagens ----------------
+// Recebe o que a janela leu e grava só as mensagens das conversas permitidas. As demais são descartadas na hora,
 // sem passar pelo disco. Gravação com atraso curto para juntar rajadas.
 class Armazem {
   constructor({ dir, chave, permitidas = [], atrasoMs = 1500, aoGravar = null }) {
@@ -183,7 +121,7 @@ class Armazem {
   receber(cruas) {
     const porChat = new Map();
     for (const raw of cruas || []) {
-      const chatId = raw?.key?.remoteJid;
+      const chatId = raw?.chat;
       if (!this.permitidas.has(chatId)) continue; // conversa não permitida: nunca guarda
       const m = converter(raw);
       if (!m) continue;
@@ -247,7 +185,7 @@ function semResposta(conversas, mensagensDe, { horas = 4, dias = 14, incluirGrup
 }
 
 module.exports = {
-  cifrar, decifrar, nomeArquivo, lerCifrado, gravarCifrado, apagarCifrado, estadoCifrado, temSessao,
+  cifrar, decifrar, nomeArquivo, lerCifrado, gravarCifrado, apagarCifrado,
   converter, juntar, Armazem, lerMensagens, apagarMensagens, lerConversas, gravarConversas, semResposta,
   numeroDoJid, ehGrupo, conversaValida, paraIso, LIMITE_POR_CONVERSA,
 };

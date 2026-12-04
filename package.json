@@ -104,7 +104,6 @@
   "dependencies": {
     "@fontsource/nunito": "^5.1.0",
     "@huggingface/transformers": "^3.8.1",
-    "@whiskeysockets/baileys": "^6.7.24",
     "adm-zip": "^0.5.16",
     "docx": "^9.16.2",
     "electron-updater": "^6.3.9",
