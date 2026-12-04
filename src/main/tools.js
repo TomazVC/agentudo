@@ -35,8 +35,8 @@ const DEFS = [
   { name: 'atualizar_item_calendario', description: 'Atualiza um item do calendário editorial (status, data, roteiro, legenda, calendario…).', parameters: S({ id: str('id do item'), campos: { type: 'object', description: 'campos a alterar; use calendario (nome ou id) para mover de calendário' } }, ['id', 'campos']) },
   { name: 'remover_item_calendario', description: 'Remove item do calendário editorial (pede confirmação).', parameters: S({ id: str('id do item') }, ['id']) },
   { name: 'listar_calendarios_editoriais', description: 'Lista os calendários editoriais (id, nome, cor, canal).', parameters: S({}) },
-  { name: 'listar_eventos_agenda', description: 'Lista compromissos da agenda (Google Agenda e Outlook/Teams) num período.', parameters: S({ de: str('data/hora ISO inicial'), ate: str('data/hora ISO final') }) },
-  { name: 'criar_evento_agenda', description: 'Cria evento na agenda Google ou Outlook (pede confirmação).', parameters: S({ titulo: str('título'), inicio: str('ISO 8601 com fuso, ex.: 2026-12-03T10:00:00-03:00'), fim: str('ISO 8601'), descricao: str('descrição'), local: str('local'), onde: str('google|outlook'), teams: { type: 'boolean', description: 'criar reunião do Teams (Outlook)' } }, ['titulo', 'inicio']) },
+  { name: 'listar_eventos_agenda', description: 'Lista compromissos da agenda (Google Agenda, Outlook/Teams e a agenda do próprio Agentudo) num período. Cada evento traz id, origem (google|outlook|agentudo), convidados (quantas outras pessoas) e organizador (se você organiza): use id e origem para editar_evento_agenda e cancelar_evento_agenda.', parameters: S({ de: str('data/hora ISO inicial'), ate: str('data/hora ISO final') }) },
+  { name: 'criar_evento_agenda', description: 'Cria evento na agenda. onde: google, outlook ou agentudo (só no Agentudo, sem mexer nas contas). Sem onde, segue a configuração da agenda (configuracao_agenda). Nas contas pede confirmação; em rotinas vai para a Mesa.', parameters: S({ titulo: str('título'), inicio: str('ISO 8601 com fuso, ex.: 2026-12-03T10:00:00-03:00'), fim: str('ISO 8601'), descricao: str('descrição'), local: str('local'), onde: str('google|outlook|agentudo'), teams: { type: 'boolean', description: 'criar reunião do Teams (Outlook)' } }, ['titulo', 'inicio']) },
   { name: 'listar_emails', description: 'Lista e-mails recentes do Gmail ou Outlook.', parameters: S({ origem: str('gmail|outlook'), consulta: str('consulta do Gmail, ex.: is:unread newer_than:1d'), max: numero('quantidade') }) },
   { name: 'enviar_email', description: 'Envia e-mail pelo Gmail ou Outlook (pede confirmação).', parameters: S({ origem: str('gmail|outlook'), para: str('destinatários'), assunto: str('assunto'), corpo: str('texto') }, ['para', 'assunto', 'corpo']) },
   { name: 'listar_chats_teams', description: 'Lista conversas recentes do Microsoft Teams.', parameters: S({}) },
@@ -62,7 +62,7 @@ const DEFS = [
 ];
 
 // Módulos com ferramentas próprias (cada um exporta ferramentas: [{ name, description, parameters, executar(args, ctx) }]).
-const MODULOS = ['./mesa', './rotinas', './aprendizado', './memoria-org', './decisoes', './equipe', './youtube-canal'];
+const MODULOS = ['./mesa', './rotinas', './aprendizado', './memoria-org', './decisoes', './equipe', './youtube-canal', './whatsapp', './agenda-acoes'];
 function extras() {
   const out = [];
   for (const m of MODULOS) { try { out.push(...(require(m).ferramentas || [])); } catch (e) { if (e.code !== 'MODULE_NOT_FOUND') console.error(m, e.message); } }
@@ -71,7 +71,7 @@ function extras() {
 function definicoes() { return [...DEFS, ...extras().map(({ name, description, parameters }) => ({ name, description, parameters }))]; }
 
 const AVISO_AUTOMATICO = 'Execução automática (sem o usuário presente): não executo ações externas sozinho. Use propor_para_aprovacao para deixar isso pronto na Mesa de aprovação.';
-const PRECISA_CONFIRMAR = new Set(['registrar_checkpoint', 'remover_item_calendario', 'criar_evento_agenda', 'enviar_email', 'publicar']);
+const PRECISA_CONFIRMAR = new Set(['registrar_checkpoint', 'remover_item_calendario', 'enviar_email', 'publicar']);
 
 async function eventosAgenda({ de, ate }) {
   const google = require('./integrations/google');
@@ -79,7 +79,8 @@ async function eventosAgenda({ de, ate }) {
   const out = []; const avisos = [];
   if (google.connected()) { try { out.push(...(await google.listEvents({ de, ate }))); } catch (e) { avisos.push(e.message); } }
   if (ms.connected()) { try { out.push(...(await ms.listEvents({ de, ate }))); } catch (e) { avisos.push(e.message); } }
-  if (!google.connected() && !ms.connected()) avisos.push('Nenhuma agenda conectada (Google ou Microsoft 365).');
+  try { out.push(...require('./agenda-acoes').listarLocal({ de, ate })); } catch (e) { avisos.push(e.message); }
+  if (!google.connected() && !ms.connected()) avisos.push('Nenhuma conta de agenda conectada (Google ou Microsoft 365): só a agenda do Agentudo aparece.');
   out.sort((a, b) => String(a.inicio).localeCompare(String(b.inicio)));
   return { eventos: out, avisos };
 }
@@ -109,9 +110,7 @@ async function executar(nome, a = {}, ctx = {}) {
         return editorial.remove(a.id);
       case 'listar_eventos_agenda': return eventosAgenda(a);
       case 'criar_evento_agenda': {
-        if (!(await confirmador(`Criar evento na agenda?\n\n${a.titulo}\n${a.inicio}`))) return { erro: 'Usuário não confirmou.' };
-        const alvo = a.onde === 'outlook' ? require('./integrations/microsoft') : require('./integrations/google');
-        return alvo.createEvent(a);
+        return require('./agenda-acoes').criarEvento(a, { pedir: confirmador, automatico: ctx.automatico, conversaId: ctx.conversaId, agenteId: ctx.agenteId });
       }
       case 'listar_emails': return { emails: await (a.origem === 'outlook' ? require('./integrations/microsoft') : require('./integrations/google')).listEmails(a) };
       case 'enviar_email': {
@@ -165,4 +164,4 @@ async function executar(nome, a = {}, ctx = {}) {
   }
 }
 
-module.exports = { arquivosGerados, definicoes, executar, setConfirmador, setNotificador, eventosAgenda };
+module.exports = { arquivosGerados, definicoes, executar, setConfirmador, setNotificador, eventosAgenda, confirmar: (msg) => confirmador(msg) };

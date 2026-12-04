@@ -12,3 +12,19 @@
 .rs-grupo { margin-top: 18px; margin-bottom: 8px; }
 .rs-grupo h2 { margin: 0; }
 .rs-opcao { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; color: var(--muted); }
+
+/* Conexões: WhatsApp (experimental, só leitura) */
+.wa-aviso { border: 1px solid var(--warn); background: var(--warn-soft); color: var(--text); border-radius: 10px; padding: 10px 12px; margin: 0 0 8px; line-height: 1.45; }
+.wa-garantias { margin: 6px 0 10px; padding-left: 18px; }
+.wa-garantias li { margin: 2px 0; }
+.wa-risco { display: flex; align-items: center; gap: 8px; margin: 4px 0 10px; cursor: pointer; font-weight: 700; }
+.wa-risco input { width: auto; margin: 0; }
+.wa-erro { color: var(--err); margin: 0 0 8px; }
+.wa-dica { color: var(--warn); margin: 0 0 10px; }
+.wa-qr { display: block; width: 240px; height: 240px; border-radius: 12px; background: #fff; padding: 8px; margin: 4px 0 10px; box-sizing: border-box; }
+.wa-qr.vazio { display: flex; align-items: center; justify-content: center; background: var(--surface-2); }
+.wa-filtros { gap: 8px; margin: 10px 0; flex-wrap: wrap; }
+.wa-filtros input { flex: 1; min-width: 180px; }
+.wa-filtros select { width: auto; }
+.wa-lista { max-height: 52vh; overflow: auto; }
+.wa-nome { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

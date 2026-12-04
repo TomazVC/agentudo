@@ -62,7 +62,50 @@ async function listEvents({ de, ate, max = 50 } = {}) {
   const timeMin = new Date(de || Date.now()).toISOString();
   const timeMax = new Date(ate || Date.now() + 7 * 864e5).toISOString();
   const j = await api(`https://www.googleapis.com/calendar/v3/calendars/primary/events?singleEvents=true&orderBy=startTime&maxResults=${max}&timeMin=${encodeURIComponent(timeMin)}&timeMax=${encodeURIComponent(timeMax)}`);
-  return (j.items || []).map((e) => ({ id: e.id, origem: 'google', titulo: e.summary || '(sem título)', inicio: e.start?.dateTime || e.start?.date, fim: e.end?.dateTime || e.end?.date, local: e.location || '', link: e.hangoutLink || e.htmlLink, descricao: (e.description || '').slice(0, 500) }));
+  return (j.items || []).map(eventoGoogle);
+}
+
+// Convidados = outras pessoas no evento (sem contar você). organizador = você criou o evento.
+function eventoGoogle(e) {
+  const outros = (e.attendees || []).filter((a) => !a.self && !a.resource);
+  return { id: e.id, origem: 'google', titulo: e.summary || '(sem título)', inicio: e.start?.dateTime || e.start?.date, fim: e.end?.dateTime || e.end?.date, diaInteiro: !e.start?.dateTime, local: e.location || '', link: e.hangoutLink || e.htmlLink, descricao: (e.description || '').slice(0, 500), convidados: outros.length, organizador: e.organizer ? Boolean(e.organizer.self) : true, recorrente: Boolean(e.recurringEventId) };
+}
+
+async function getEvent(id) {
+  return eventoGoogle(await api(`https://www.googleapis.com/calendar/v3/calendars/primary/events/${encodeURIComponent(id)}`));
+}
+
+// Muda título, horário, local ou descrição. Com convidados, eles recebem o aviso do Google.
+async function updateEvent(id, { titulo, inicio, fim, descricao, local } = {}) {
+  if (!store.getSettings().permissoes.criarEventosAgenda) throw new Error('Criação e edição de eventos desativadas em Configurações > Permissões.');
+  const atual = await getEvent(id);
+  if (!atual.organizador) throw new Error('Você não é o organizador deste evento: só quem organizou pode mudar. Posso sugerir um novo horário por e-mail ou recusar.');
+  const corpo = {};
+  if (titulo !== undefined) corpo.summary = titulo;
+  if (descricao !== undefined) corpo.description = descricao;
+  if (local !== undefined) corpo.location = local;
+  if (inicio) {
+    const ini = new Date(inicio);
+    const dur = atual.fim && atual.inicio ? new Date(atual.fim) - new Date(atual.inicio) : 30 * 60_000;
+    corpo.start = { dateTime: ini.toISOString() };
+    corpo.end = { dateTime: (fim ? new Date(fim) : new Date(ini.getTime() + dur)).toISOString() };
+  } else if (fim) corpo.end = { dateTime: new Date(fim).toISOString() };
+  const j = await api(`https://www.googleapis.com/calendar/v3/calendars/primary/events/${encodeURIComponent(id)}?sendUpdates=all`, { method: 'PATCH', body: JSON.stringify(corpo) });
+  return { ok: true, evento: eventoGoogle(j) };
+}
+
+// Cancela (se você organiza, os convidados são avisados) ou recusa (se é convite de outra pessoa).
+async function deleteEvent(id) {
+  if (!store.getSettings().permissoes.criarEventosAgenda) throw new Error('Criação e edição de eventos desativadas em Configurações > Permissões.');
+  const bruto = await api(`https://www.googleapis.com/calendar/v3/calendars/primary/events/${encodeURIComponent(id)}`);
+  const ev = eventoGoogle(bruto);
+  if (!ev.organizador) {
+    const attendees = (bruto.attendees || []).map((a) => (a.self ? { ...a, responseStatus: 'declined' } : a));
+    await api(`https://www.googleapis.com/calendar/v3/calendars/primary/events/${encodeURIComponent(id)}?sendUpdates=all`, { method: 'PATCH', body: JSON.stringify({ attendees }) });
+    return { ok: true, recusado: true, mensagem: 'Convite recusado (o organizador foi avisado).' };
+  }
+  await api(`https://www.googleapis.com/calendar/v3/calendars/primary/events/${encodeURIComponent(id)}?sendUpdates=all`, { method: 'DELETE' });
+  return { ok: true, cancelado: true, mensagem: ev.convidados ? `Evento cancelado; ${ev.convidados} convidado(s) avisado(s).` : 'Evento apagado.' };
 }
 
 async function createEvent({ titulo, inicio, fim, descricao = '', local = '' }) {
@@ -131,4 +174,4 @@ async function uploadYoutube({ arquivo, titulo, descricao = '', privacidade = 'p
   return { id: j.id, link: `https://youtu.be/${j.id}`, arquivo: path.basename(arquivo) };
 }
 
-module.exports = { connect, disconnect, connected, listEvents, createEvent, listEmails, sendEmail, searchDrive, youtubeStats, uploadYoutube };
+module.exports = { connect, disconnect, connected, listEvents, createEvent, getEvent, updateEvent, deleteEvent, listEmails, sendEmail, searchDrive, youtubeStats, uploadYoutube };

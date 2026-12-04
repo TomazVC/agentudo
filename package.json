@@ -1,7 +1,7 @@
 {
   "name": "agentudo",
   "productName": "Agentudo",
-  "version": "1.8.0",
+  "version": "1.9.0",
   "description": "Agentudo — seu segundo cérebro no desktop: memória, agenda, conteúdo, marketing e mídia num só lugar.",
   "main": "src/main/main.js",
   "author": "TomazVC",
@@ -104,6 +104,7 @@
   "dependencies": {
     "@fontsource/nunito": "^5.1.0",
     "@huggingface/transformers": "^3.8.1",
+    "@whiskeysockets/baileys": "^6.7.24",
     "adm-zip": "^0.5.16",
     "docx": "^9.16.2",
     "electron-updater": "^6.3.9",
@@ -111,6 +112,7 @@
     "ffprobe-static": "^3.1.0",
     "mammoth": "^1.13.0",
     "pdf-parse": "^1.1.1",
+    "qrcode": "^1.5.4",
     "sharp": "^0.33.5"
   },
   "devDependencies": {

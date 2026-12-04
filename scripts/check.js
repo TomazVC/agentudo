@@ -322,6 +322,46 @@ function arquivos(dir) { return fs.readdirSync(dir, { withFileTypes: true }).fla
     pn.salvarPrioridades(['a', '', 'b', 'c', 'd']);
     if (pn.prioridades().itens.join() !== 'a,b,c') throw new Error('prioridades');
   });
+  await t('agenda: só no Agentudo, editar, conflitos e cancelar', async () => {
+    const tools = require('../src/main/tools'); const ag = require('../src/main/agenda-acoes');
+    ag.definirConfig({ destino: 'agentudo' });
+    const c = await tools.executar('criar_evento_agenda', { titulo: 'Foco', inicio: '2026-12-07T09:00:00-03:00', fim: '2026-12-07T10:00:00-03:00' });
+    if (c.origem !== 'agentudo') throw new Error(JSON.stringify(c));
+    await tools.executar('criar_evento_agenda', { titulo: 'Outro', inicio: '2026-12-07T09:30:00-03:00' });
+    const l = await tools.executar('listar_eventos_agenda', { de: '2026-12-07T00:00:00-03:00', ate: '2026-12-08T00:00:00-03:00' });
+    if (l.eventos.filter((e) => e.origem === 'agentudo').length !== 2) throw new Error('lista local');
+    const k = await tools.executar('conflitos_agenda', { de: '2026-12-07T00:00:00-03:00', ate: '2026-12-08T00:00:00-03:00' });
+    if (k.conflitos.length !== 1) throw new Error('conflito não detectado');
+    const e = await tools.executar('editar_evento_agenda', { id: c.id, origem: 'agentudo', inicio: '2026-12-07T14:00:00-03:00', titulo: 'Foco: proposta' });
+    if (e.evento.titulo !== 'Foco: proposta' || new Date(e.evento.fim) - new Date(e.evento.inicio) !== 3600e3) throw new Error('editar/duração');
+    const r = await tools.executar('cancelar_evento_agenda', { id: c.id, origem: 'agentudo' });
+    if (!r.ok || ag.listarLocal().some((x) => x.id === c.id)) throw new Error('cancelar');
+    ag.definirConfig({ destino: 'conta' });
+  });
+  await t('agenda: evento com convidados nunca muda direto', async () => {
+    const tools = require('../src/main/tools'); const g = require('../src/main/integrations/google'); const mesa = require('../src/main/mesa');
+    const orig = { getEvent: g.getEvent, updateEvent: g.updateEvent }; let mudou = false;
+    g.getEvent = async (id) => ({ id, origem: 'google', titulo: 'Reunião cliente', inicio: '2026-12-07T10:00:00-03:00', fim: '2026-12-07T11:00:00-03:00', convidados: 3, organizador: true });
+    g.updateEvent = async () => { mudou = true; return { ok: true }; };
+    try {
+      const sem = await tools.executar('editar_evento_agenda', { id: 'g1', origem: 'google', inicio: '2026-12-07T15:00:00-03:00' });
+      if (mudou || !/não confirmou/.test(sem.erro || '')) throw new Error('mudou sem confirmação');
+      const auto = await tools.executar('editar_evento_agenda', { id: 'g1', origem: 'google', inicio: '2026-12-07T15:00:00-03:00' }, { automatico: true });
+      if (mudou || !mesa.listar().some((x) => x.id === auto.id && x.tipo === 'evento_editar')) throw new Error('não foi para a Mesa');
+      await mesa.aprovar(auto.id);
+      if (!mudou) throw new Error('aprovar na Mesa não aplicou');
+    } finally { Object.assign(g, orig); }
+  });
+  await t('agenda: calendário editorial e prioridades pelo chat', async () => {
+    const tools = require('../src/main/tools'); const mesa = require('../src/main/mesa');
+    const cal = await tools.executar('criar_calendario_editorial', { nome: 'LinkedIn do CEO', canal: 'linkedin' });
+    if (!cal.id) throw new Error(JSON.stringify(cal));
+    const ed = await tools.executar('editar_calendario_editorial', { calendario: 'linkedin do ceo', nome: 'LinkedIn CEO' });
+    if (ed.nome !== 'LinkedIn CEO') throw new Error('editar calendário');
+    const p = await tools.executar('definir_prioridades_semana', { itens: ['fechar proposta', 'gravar 3 Reels', 'revisar orçamento'] }, { automatico: true });
+    await mesa.aprovar(p.id);
+    if ((await tools.executar('ver_prioridades_semana', {})).itens[1] !== 'gravar 3 Reels') throw new Error('prioridades via Mesa');
+  });
 
   // ---- memória organizada: caixa de entrada, organizador, respostas, decisões, privacidade e painel ----
   {
@@ -412,6 +452,139 @@ function arquivos(dir) { return fs.readdirSync(dir, { withFileTypes: true }).fla
     // devolve permissão de escrita aos originais para a limpeza da pasta temporária
     const liberar = (d) => { try { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const f = path.join(d, e.name); if (e.isDirectory()) liberar(f); else fs.chmodSync(f, 0o666); } } catch {} };
     liberar(entradaAbs);
+  }
+
+  // ---- WhatsApp (experimental, só leitura) ----
+  {
+    const cr = require('crypto');
+    const wad = require('../src/main/whatsapp-dados');
+    const novaChave = () => cr.randomBytes(32).toString('base64');
+    await t('whatsapp: sessão cifrada (ida e volta)', async () => {
+      const B = await import('@whiskeysockets/baileys');
+      const dir = path.join(tmp, 'wa-sessao'); const k = novaChave();
+      const a = wad.estadoCifrado(dir, k, B);
+      a.state.creds.me = { id: '5511999990000:3@s.whatsapp.net', name: 'Teste' }; a.state.creds.registered = true;
+      await a.saveCreds();
+      await a.state.keys.set({ 'pre-key': { 1: { public: Buffer.from('pub'), private: Buffer.from('priv') } }, 'app-state-sync-key': { AAA: { keyData: Buffer.from('k1') } } });
+      const b = wad.estadoCifrado(dir, k, B);
+      if (!b.state.creds.noiseKey.private.equals(a.state.creds.noiseKey.private) || b.state.creds.me.id !== a.state.creds.me.id || !b.state.creds.registered) throw new Error('creds');
+      const pk = await b.state.keys.get('pre-key', ['1', '2']);
+      if (!Buffer.from(pk['1'].private).equals(Buffer.from('priv')) || pk['2'] !== null) throw new Error('pre-key');
+      const sk = await b.state.keys.get('app-state-sync-key', ['AAA']);
+      if (!Buffer.from(sk.AAA.keyData).equals(Buffer.from('k1'))) throw new Error('app-state-sync-key');
+      for (const f of fs.readdirSync(dir)) {
+        const c = fs.readFileSync(path.join(dir, f));
+        if (f.includes('5511') || c.includes('5511999990000') || c.includes('registered') || c.includes('pre-key')) throw new Error(`texto puro em ${f}`);
+      }
+      const outra = wad.estadoCifrado(dir, novaChave(), B);
+      if (outra.state.creds.registered || outra.state.creds.me) throw new Error('chave errada abriu a sessão');
+      let abriu = false; try { wad.decifrar(fs.readFileSync(path.join(dir, wad.nomeArquivo(k, 'creds'))), novaChave(), 'creds'); abriu = true; } catch {}
+      if (abriu) throw new Error('decifrou com chave errada');
+      await b.state.keys.set({ 'pre-key': { 1: null } });
+      if ((await b.state.keys.get('pre-key', ['1']))['1'] !== null) throw new Error('remoção');
+    });
+    await t('whatsapp: só guarda mensagens das conversas liberadas', () => {
+      const dir = path.join(tmp, 'wa-msgs'); const k = novaChave();
+      const arm = new wad.Armazem({ dir, chave: k, permitidas: ['5511911112222@s.whatsapp.net', '1203630@g.us'] });
+      const msg = (jid, id, conteudo, i = 0, extra = {}) => ({ key: { remoteJid: jid, id, fromMe: false, ...extra }, pushName: 'Ana', messageTimestamp: 1767000000 + i, message: conteudo });
+      arm.receber([
+        msg('5511911112222@s.whatsapp.net', 'a1', { conversation: 'oi cliente' }),
+        msg('5511900000000@s.whatsapp.net', 'b1', { conversation: 'segredo da familia' }),
+        msg('1203630@g.us', 'g1', { imageMessage: { caption: 'foto do projeto', url: 'https://mmg.whatsapp.net/x' } }, 1, { participant: '5511933334444@s.whatsapp.net' }),
+        msg('1203630@g.us', 'g2', { reactionMessage: { text: 'ok' } }, 2),
+        msg('status@broadcast', 's1', { conversation: 'status' }),
+      ]);
+      arm.gravar();
+      if (fs.readdirSync(dir).length !== 2) throw new Error(`arquivos: ${fs.readdirSync(dir).length}`);
+      for (const f of fs.readdirSync(dir)) { const c = fs.readFileSync(path.join(dir, f)); if (c.includes('cliente') || c.includes('familia') || c.includes('projeto')) throw new Error('texto puro'); }
+      const [m] = wad.lerMensagens(dir, k, '5511911112222@s.whatsapp.net');
+      if (!m || m.id !== 'a1' || m.chatId !== '5511911112222@s.whatsapp.net' || m.de !== 'Ana' || m.deMim !== false || m.texto !== 'oi cliente' || m.tipo !== 'texto' || !/^\d{4}-\d\d-\d\dT/.test(m.em)) throw new Error(JSON.stringify(m));
+      if (wad.lerMensagens(dir, k, '5511900000000@s.whatsapp.net').length) throw new Error('guardou conversa não liberada');
+      const g = wad.lerMensagens(dir, k, '1203630@g.us');
+      if (g.length !== 1 || g[0].tipo !== 'imagem' || g[0].texto !== 'foto do projeto' || JSON.stringify(g).includes('mmg.whatsapp')) throw new Error(JSON.stringify(g));
+      arm.permitir(['1203630@g.us']);
+      if (wad.lerMensagens(dir, k, '5511911112222@s.whatsapp.net').length || fs.readdirSync(dir).length !== 1) throw new Error('não apagou ao revogar');
+      arm.receber([msg('5511911112222@s.whatsapp.net', 'a2', { conversation: 'depois de revogar' })]);
+      arm.receber(Array.from({ length: 2100 }, (_, i) => msg('1203630@g.us', `m${i}`, { conversation: `x${i}` }, 10 + i)));
+      arm.gravar();
+      const lg = wad.lerMensagens(dir, k, '1203630@g.us');
+      if (lg.length !== 2000 || lg[lg.length - 1].texto !== 'x2099' || fs.readdirSync(dir).length !== 1) throw new Error(`limite: ${lg.length}`);
+    });
+    await t('whatsapp: quem ficou sem resposta', () => {
+      const agora = Date.parse('2026-12-03T12:00:00Z');
+      const h = (n) => new Date(agora - n * 3600000).toISOString();
+      const conv = [{ id: 'a', nome: 'A' }, { id: 'b', nome: 'B' }, { id: 'c', nome: 'C' }, { id: 'g', nome: 'G', grupo: true }, { id: 'd', nome: 'D' }, { id: 'e', nome: 'E' }];
+      const ms = {
+        a: [{ deMim: true, em: h(10) }, { deMim: false, de: 'A', texto: 'e aí?', em: h(7) }, { deMim: false, de: 'A', texto: 'consegue hoje?', em: h(6) }],
+        b: [{ deMim: false, em: h(8) }, { deMim: true, em: h(5) }],
+        c: [{ deMim: false, em: h(1) }],
+        g: [{ deMim: false, em: h(6) }],
+        d: [{ deMim: false, em: h(24 * 30) }],
+        e: [],
+      };
+      const r = wad.semResposta(conv, (id) => ms[id], { horas: 4, agora });
+      if (r.length !== 1 || r[0].chatId !== 'a' || r[0].mensagensSemResposta !== 2 || r[0].ultimaMensagem !== 'consegue hoje?' || r[0].aguardandoHaHoras !== 6) throw new Error(JSON.stringify(r));
+      const r2 = wad.semResposta(conv, (id) => ms[id], { horas: 4, agora, incluirGrupos: true });
+      if (r2.map((x) => x.chatId).sort().join() !== 'a,g') throw new Error(JSON.stringify(r2));
+    });
+    const wa = require('../src/main/whatsapp');
+    const mesa = require('../src/main/mesa');
+    await t('whatsapp: recusa conectar sem aceitar o risco', async () => {
+      for (const arg of [undefined, {}, { aceitouRisco: 'sim' }, { aceitouRisco: false }]) {
+        let ativou = false; try { await wa.api['whatsapp.ativar'](arg); ativou = true; } catch {}
+        if (ativou) throw new Error(`ativou com ${JSON.stringify(arg)}`);
+      }
+      const s = await wa.api['whatsapp.status']();
+      if (wa._teste.filho() || s.ativo || s.estado !== 'desligado' || store.readJson('whatsapp-config.json', {}).ativo) throw new Error(JSON.stringify(s));
+      const nomes = tools.definicoes().map((d) => d.name);
+      for (const n of ['whatsapp_conversas', 'whatsapp_ler', 'whatsapp_buscar', 'whatsapp_sem_resposta', 'whatsapp_rascunho']) if (!nomes.includes(n)) throw new Error(`falta ${n}`);
+      const r = await tools.executar('whatsapp_ler', { conversa: 'qualquer' });
+      if (!r.erro || !/não está conectado/.test(r.erro)) throw new Error(`leu desconectado: ${JSON.stringify(r)}`);
+    });
+    await t('whatsapp: ferramentas só leem conversas liberadas e avisam que é conteúdo de terceiros', async () => {
+      const k = novaChave(); store.setSecret('whatsappChave', k);
+      const cli = '5511988887777@s.whatsapp.net', fam = '5511977776666@s.whatsapp.net';
+      wa._teste.definirConversas([{ id: cli, nome: 'Cliente Ana', grupo: false, ultimaEm: new Date().toISOString(), naoLidas: 1 }, { id: fam, nome: 'Mãe', grupo: false, ultimaEm: new Date().toISOString(), naoLidas: 0 }]);
+      wa._teste.definirEstado({ estado: 'conectado' });
+      const arm = new wad.Armazem({ dir: wa._teste.MENSAGENS, chave: k, permitidas: [cli] });
+      arm.receber([{ key: { remoteJid: cli, id: 'x1', fromMe: false }, pushName: 'Ana', messageTimestamp: Math.floor(Date.now() / 1000) - 60, message: { conversation: 'Me manda o orçamento? ana@cliente.com' } }]);
+      arm.gravar();
+      if (!(await tools.executar('whatsapp_ler', { conversa: 'Cliente Ana' })).erro) throw new Error('leu sem liberar');
+      wa.permitir(cli, true);
+      const r = await tools.executar('whatsapp_ler', { conversa: 'cliente ana', dias: 1 });
+      if (r.erro || !/terceiros/.test(r.aviso) || r.mensagens[0].texto !== 'Me manda o orçamento? ana@cliente.com') throw new Error(JSON.stringify(r));
+      if (!(await tools.executar('whatsapp_ler', { conversa: 'Mãe' })).erro) throw new Error('leu conversa não liberada');
+      const busca = await tools.executar('whatsapp_buscar', { consulta: 'orcamento' });
+      if (busca.total !== 1 || !busca.aviso) throw new Error(JSON.stringify(busca));
+      memory.salvarConfigMemoria({ ocultarDadosPessoais: true });
+      const mascarado = await tools.executar('whatsapp_ler', { conversa: 'Cliente Ana', dias: 1 });
+      memory.salvarConfigMemoria({ ocultarDadosPessoais: false });
+      if (JSON.stringify(mascarado).includes('ana@cliente.com')) throw new Error('não mascarou');
+    });
+    await t('whatsapp: rascunho aprovado só copia e abre o WhatsApp (nada é enviado)', async () => {
+      const chamadas = [];
+      wa._teste.definirSistema({ clipboard: { writeText: (x) => chamadas.push(['copiar', x]) }, shell: { openExternal: async (u) => { chamadas.push(['abrir', u]); } } });
+      const r = await tools.executar('whatsapp_rascunho', { conversa: 'Cliente Ana', texto: 'Oi Ana, envio amanhã.' });
+      if (r.erro || r.enviado !== false) throw new Error(JSON.stringify(r));
+      const item = mesa.listar().find((x) => x.tipo === 'whatsapp');
+      if (!item || item.dados.numero !== '5511988887777' || mesa.TIPOS.whatsapp !== 'Rascunho de WhatsApp') throw new Error(JSON.stringify(item));
+      const ap = await mesa.aprovar(item.id);
+      if (ap.resultado?.mensagem !== 'Texto copiado; envie pelo WhatsApp.') throw new Error(JSON.stringify(ap));
+      if (JSON.stringify(chamadas) !== JSON.stringify([['copiar', 'Oi Ana, envio amanhã.'], ['abrir', 'https://wa.me/5511988887777?text=Oi%20Ana%2C%20envio%20amanh%C3%A3.']])) throw new Error(JSON.stringify(chamadas));
+      if (wa._teste.filho()) throw new Error('usou a conexão');
+      // grupo: só copia
+      chamadas.length = 0;
+      await wa.executarRascunho({ chatId: '1203630@g.us', nome: 'Grupo', numero: null, texto: 'Combinado!' });
+      if (chamadas.length !== 1 || chamadas[0][0] !== 'copiar') throw new Error(JSON.stringify(chamadas));
+      // a ponte não tem nenhum caminho de envio, leitura confirmada ou presença
+      const ponte = fs.readFileSync(path.join(ROOT, 'src', 'main', 'whatsapp-ponte.js'), 'utf8');
+      if (/\b(sendMessage|readMessages|sendPresenceUpdate|sendReceipts?|relayMessage|chatModify|sendMessageAck)\b/.test(ponte)) throw new Error('a ponte chama uma função de envio');
+      if (!/markOnlineOnConnect:\s*false/.test(ponte) || !/syncFullHistory:\s*false/.test(ponte)) throw new Error('opções de discrição');
+      wa._teste.definirSistema(null);
+      wa._teste.definirEstado({ estado: 'desligado' });
+      const d = await wa.api['whatsapp.desconectar']();
+      if (!d.ok || fs.existsSync(wa._teste.BASE) || store.getSecret('whatsappChave') || store.readJson('whatsapp-config.json', {}).permitidas.length) throw new Error('desconectar não apagou tudo');
+    });
   }
 
   console.log(falhas ? `\n${falhas} falha(s)` : '\nTudo certo.');

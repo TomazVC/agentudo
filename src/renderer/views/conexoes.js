@@ -1,6 +1,119 @@
-import { h, api, pageHead, tentar, toast, input, field, modal, confirmar } from '../lib.js';
+import { h, api, on, pageHead, tentar, toast, input, field, modal, confirmar, sw, empty, fmtData } from '../lib.js';
 
 const seg0 = (cfg) => cfg.segredos || {};
+
+// ---- WhatsApp (experimental, só leitura) ----
+const WA_AVISO = 'Conexão não oficial pelo WhatsApp Web. O WhatsApp pode suspender o número, mesmo só lendo. Use de preferência um número de trabalho. O Agentudo nunca envia mensagens: respostas viram rascunho para você enviar.';
+const WA_ROTULO = { desligado: 'Desligado', iniciando: 'Iniciando…', qr: 'Aguardando o QR code', conectado: 'Conectado', reconectar: 'Reconectando…', erro: 'Com problema' };
+
+function escolherConversasWhatsapp() {
+  modal((fechar) => {
+    const busca = h('input', { type: 'text', placeholder: 'Buscar conversa ou grupo' });
+    const filtro = h('select', {}, [['todas', 'Todas'], ['grupos', 'Só grupos'], ['contatos', 'Só contatos'], ['liberadas', 'Só as liberadas']].map(([v, l]) => h('option', { value: v }, l)));
+    const contagem = h('span', { class: 'small muted' });
+    const lista = h('div', { class: 'list wa-lista' });
+    let todas = [];
+    const norm = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+    const desenhar = () => {
+      const q = norm(busca.value.trim());
+      const f = filtro.value;
+      const l = todas.filter((c) => (!q || norm(c.nome).includes(q)) && (f === 'todas' || (f === 'grupos' && c.grupo) || (f === 'contatos' && !c.grupo) || (f === 'liberadas' && c.permitida)));
+      contagem.textContent = `${todas.filter((c) => c.permitida).length} liberada(s) de ${todas.length}`;
+      lista.innerHTML = '';
+      if (!todas.length) { lista.append(empty('', 'As conversas aparecem aqui alguns instantes depois de conectar. Se a lista estiver vazia, espere um pouco e abra de novo.')); return; }
+      if (!l.length) { lista.append(empty('', 'Nenhuma conversa com esse filtro.')); return; }
+      for (const c of l.slice(0, 300)) {
+        lista.append(h('div', { class: 'li' },
+          h('div', { class: 'grow' },
+            h('div', { class: 'wa-nome' }, c.nome || c.id),
+            h('div', { class: 'small muted' }, [c.grupo ? 'Grupo' : 'Contato', c.ultimaEm ? `última atividade ${fmtData(c.ultimaEm, { dateStyle: 'short', timeStyle: 'short' })}` : null, c.naoLidas ? `${c.naoLidas} não lida(s)` : null].filter(Boolean).join(' · '))),
+          sw(c.permitida, async (v) => {
+            const r = await tentar(() => api('whatsapp.permitir', c.id, v));
+            if (r) { c.permitida = v; contagem.textContent = `${todas.filter((x) => x.permitida).length} liberada(s) de ${todas.length}`; }
+          })));
+      }
+      if (l.length > 300) lista.append(h('p', { class: 'small muted' }, `Mostrando 300 de ${l.length}. Use a busca para achar as outras.`));
+    };
+    busca.addEventListener('input', desenhar);
+    filtro.addEventListener('change', desenhar);
+    api('whatsapp.conversas').then((l) => { todas = l || []; desenhar(); }).catch((e) => { lista.innerHTML = ''; lista.append(empty('', e.message)); });
+    lista.append(h('p', { class: 'small muted' }, 'Carregando conversas…'));
+    return [
+      h('h2', {}, 'Escolher conversas'),
+      h('p', { class: 'small muted' }, 'O Agentudo só lê e guarda mensagens das conversas que você liberar aqui. Todas começam desligadas. Ao desligar uma conversa, o que estava guardado dela é apagado.'),
+      h('div', { class: 'row wa-filtros' }, busca, filtro, contagem),
+      lista,
+      h('div', { class: 'row', style: { justifyContent: 'flex-end', marginTop: '14px' } }, h('button', { class: 'btn pri', onclick: fechar }, 'Pronto')),
+    ];
+  }, { largo: true });
+}
+
+function cartaoWhatsapp() {
+  const card = h('div', { class: 'card wa-card' });
+  let aceitou = false;
+  let st = null;
+  const pill = (s) => h('span', { class: `pill ${s.estado === 'conectado' ? 'ok' : s.estado === 'erro' ? 'err' : ['qr', 'reconectar', 'iniciando'].includes(s.estado) ? 'warn' : ''}` }, s.estado === 'desligado' && s.sessao ? 'Pausado' : WA_ROTULO[s.estado] || s.estado);
+  const acao = (rotulo, fn, cls = '') => h('button', { class: `btn sm ${cls}`, onclick: async (e) => { e.target.disabled = true; await tentar(fn); e.target.disabled = false; atualizar(); } }, rotulo);
+  const conectar = () => api('whatsapp.ativar', { aceitouRisco: true });
+  const pausar = () => api('whatsapp.desativar');
+  const apagar = async () => {
+    if (!(await confirmar('Desconectar o WhatsApp e apagar tudo? O aparelho é desconectado da sua conta (quando possível), e a sessão, a lista de conversas e as mensagens guardadas neste computador são apagadas. Para usar de novo, será preciso ler o QR code.'))) return;
+    await api('whatsapp.desconectar');
+    toast('WhatsApp desconectado e dados apagados');
+  };
+
+  const desenhar = (s) => {
+    st = s;
+    card.innerHTML = '';
+    const corpo = [];
+    if (s.estado === 'conectado') {
+      corpo.push(
+        h('p', { class: 'small', style: { margin: '4px 0 10px' } }, s.numero ? `Número conectado: +${s.numero}. ` : 'Conectado. ', `${s.conversasPermitidas} conversa(s) liberada(s) para leitura.`),
+        s.conversasPermitidas ? null : h('p', { class: 'small wa-dica' }, 'Nenhuma conversa liberada ainda. Clique em "Escolher conversas" e ligue só as que o Agentudo pode ler (por exemplo, clientes e equipe).'),
+        h('div', { class: 'row' }, h('button', { class: 'btn sm pri', onclick: escolherConversasWhatsapp }, 'Escolher conversas'), acao('Pausar', pausar), acao('Desconectar e apagar', apagar, 'danger')));
+    } else if (s.estado === 'qr' || s.estado === 'iniciando') {
+      corpo.push(
+        s.qr ? h('img', { class: 'wa-qr', src: s.qr, alt: 'QR code do WhatsApp' }) : h('div', { class: 'wa-qr vazio small muted' }, 'Gerando o QR code…'),
+        h('ol', { class: 'steps' }, h('li', {}, 'Abra o WhatsApp no celular.'), h('li', {}, 'Toque em Mais opções (ou Configurações) > Aparelhos conectados > Conectar aparelho.'), h('li', {}, 'Aponte a câmera para este QR code. Ele se renova sozinho a cada poucos segundos.')),
+        h('div', { class: 'row' }, acao('Cancelar', pausar)));
+    } else if (s.estado === 'reconectar') {
+      corpo.push(h('p', { class: 'small muted' }, s.erro || 'Reconectando…'), h('div', { class: 'row' }, h('button', { class: 'btn sm', onclick: escolherConversasWhatsapp }, 'Escolher conversas'), acao('Pausar', pausar), acao('Desconectar e apagar', apagar, 'danger')));
+    } else if (s.sessao) {
+      // pausado (ou com erro) mas com sessão guardada: retomar não precisa de novo QR
+      corpo.push(
+        s.erro ? h('p', { class: 'small wa-erro' }, s.erro) : h('p', { class: 'small muted' }, 'Pausado. A sessão continua guardada e criptografada neste computador; nada é lido enquanto está pausado.'),
+        h('p', { class: 'small muted' }, 'Lembrete: a conexão não é oficial e o WhatsApp pode suspender o número, mesmo só lendo.'),
+        h('div', { class: 'row' }, acao('Retomar', conectar, 'pri'), h('button', { class: 'btn sm', onclick: escolherConversasWhatsapp }, 'Escolher conversas'), acao('Desconectar e apagar', apagar, 'danger')));
+    } else {
+      const btn = h('button', { class: 'btn sm pri', disabled: !aceitou, onclick: async (e) => { e.target.disabled = true; await tentar(() => api('whatsapp.ativar', { aceitouRisco: aceitou })); atualizar(); } }, 'Conectar com QR code');
+      const caixa = h('input', { type: 'checkbox', checked: aceitou, onchange: (e) => { aceitou = e.target.checked; btn.disabled = !aceitou; } });
+      corpo.push(
+        s.erro ? h('p', { class: 'small wa-erro' }, s.erro) : null,
+        h('div', { class: 'wa-aviso small' }, WA_AVISO),
+        h('ul', { class: 'small muted wa-garantias' },
+          h('li', {}, 'Só leitura: o Agentudo nunca envia mensagens, não marca como lidas e não aparece como online.'),
+          h('li', {}, 'Você escolhe quais conversas ou grupos ele pode ler. Todas começam desligadas.'),
+          h('li', {}, 'A sessão e as mensagens ficam criptografadas neste computador, nunca num servidor.'),
+          h('li', {}, 'Mídias não são baixadas: só textos, legendas e o tipo do arquivo.')),
+        h('label', { class: 'wa-risco small' }, caixa, h('span', {}, 'Entendo o risco e quero conectar mesmo assim.')),
+        h('div', { class: 'row' }, btn));
+    }
+    card.append(h('div', { class: 'conn' }, h('div', { class: 'ico' }, 'W'), h('div', { style: { flex: 1, minWidth: 0 } },
+      h('div', { class: 'row between' }, h('h3', { style: { margin: 0 } }, 'WhatsApp (experimental, só leitura)'), pill(s)),
+      h('p', { class: 'small muted', style: { margin: '4px 0 10px' } }, 'Resumir grupos, extrair pendências, ver quem ficou sem resposta e preparar respostas para você enviar.'),
+      ...corpo)));
+  };
+
+  const atualizar = () => api('whatsapp.status').then(desenhar).catch((e) => { card.innerHTML = ''; card.append(h('p', { class: 'small muted' }, `WhatsApp indisponível: ${e.message}`)); });
+  const off = on('whatsapp', (s) => {
+    if (!card.isConnected && st) { off(); return; }
+    // evita redesenhar (e perder a caixa marcada) quando nada relevante mudou
+    if (st && s.estado === st.estado && s.qr === st.qr && s.erro === st.erro && s.conversasPermitidas === st.conversasPermitidas && s.numero === st.numero && s.sessao === st.sessao) return;
+    desenhar(s);
+  });
+  atualizar();
+  return card;
+}
 
 export default async function conexoes(el, { ir }) {
   const render = async () => {
@@ -81,6 +194,8 @@ export default async function conexoes(el, { ir }) {
           h('button', { class: 'btn sm', onclick: () => ir('skills') }, 'Granola no Claude Desktop')],
           ['Clique em “Entrar com Granola” e faça login no navegador com a mesma conta do app Granola.', 'Pronto: as reuniões aparecem em Agenda e reuniões › Reuniões, e o agente passa a consultar notas e transcrições.', 'O app Granola novo guarda o cache local criptografado; por isso o Agentudo usa o conector oficial.']),
       ),
+      h('h2', {}, 'Mensagens'),
+      h('div', { class: 'grid g2', style: { marginBottom: '22px' } }, cartaoWhatsapp()),
       h('h2', {}, 'Redes sociais e métricas'),
       h('div', { class: 'grid g2' },
         bloco('', 'Meta (Instagram e Facebook)', 'Métricas dos Reels/carrosséis/posts e publicação no Instagram profissional e na Página do Facebook.', seg.metaToken && (cfg.meta.igUserId || cfg.meta.pageId), [

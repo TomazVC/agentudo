@@ -35,20 +35,24 @@ export default async function agenda(el, { ir }) {
     const set = (...n) => { card.innerHTML = ''; card.append(...n.flat().filter((x) => x !== null && x !== undefined && x !== false)); };
     try {
       if (aba === 'agenda') {
-        if (!st.google && !st.microsoft) return set(empty('conexoes', 'Conecte o Google ou o Microsoft 365 para ver sua agenda.', h('button', { class: 'btn pri', onclick: () => ir('conexoes') }, 'Conectar')));
+        const cfg = await api('agenda.config');
         const r = await api('agenda.eventos', { de: new Date(new Date().setHours(0, 0, 0, 0)).toISOString(), ate: new Date(Date.now() + 14 * 864e5).toISOString() });
-        if (!r.eventos.length) return set(empty('agenda', 'Nenhum compromisso nos próximos 14 dias.'), r.avisos.map(avisoConta));
+        const topo = barraAgenda(cfg);
+        const semConta = !st.google && !st.microsoft ? h('div', { class: 'card flat', style: { marginBottom: '10px' } }, h('p', { class: 'small', style: { margin: '0 0 8px' } }, 'Nenhuma conta de agenda conectada: os eventos ficam só na agenda do Agentudo. Conecte o Google ou o Microsoft 365 para ver e editar a sua agenda de verdade.'), h('button', { class: 'btn sm pri', onclick: () => ir('conexoes') }, 'Conectar')) : null;
+        if (!r.eventos.length) return set(topo, semConta, empty('agenda', 'Nenhum compromisso nos próximos 14 dias.'), r.avisos.filter((a) => !/Nenhuma conta/.test(a)).map(avisoConta));
         let dia = '';
         const nodes = [];
         for (const e of r.eventos) {
           const d = fmtData(e.inicio, { weekday: 'long', day: '2-digit', month: 'long' });
           if (d !== dia) { dia = d; nodes.push(h('h3', { style: { marginTop: nodes.length ? '16px' : 0 } }, d)); }
           nodes.push(h('div', { class: 'li' }, h('span', { class: 'pill' }, e.inicio?.length > 10 ? fmtData(e.inicio, { hour: '2-digit', minute: '2-digit' }) : 'dia todo'),
-            h('div', { class: 'grow' }, h('div', { class: 't' }, e.titulo), h('div', { class: 'd' }, [e.origem, e.teams ? 'Teams' : '', e.local].filter(Boolean).join(' · '))),
+            h('div', { class: 'grow' }, h('div', { class: 't' }, e.titulo), h('div', { class: 'd' }, [ORIGENS[e.origem] || e.origem, e.teams ? 'Teams' : '', e.convidados ? `${e.convidados} convidado(s)` : '', e.organizador === false ? 'convite' : '', e.local].filter(Boolean).join(' · '))),
             h('button', { class: 'btn sm', onclick: () => ir('chat', { texto: `Me prepare para o compromisso "${e.titulo}" em ${e.inicio}. Busque na memória tudo relacionado (pessoas, projeto, decisões e pendências).` }) }, 'Preparar'),
+            e.organizador !== false && !e.diaInteiro ? h('button', { class: 'btn sm', title: e.convidados ? 'Os convidados recebem o aviso da mudança' : 'Mover, mudar horário ou renomear', onclick: () => editar(e) }, 'Editar') : null,
+            h('button', { class: 'btn sm ghost', onclick: () => cancelar(e) }, e.organizador === false ? 'Recusar' : 'Cancelar'),
             e.link ? h('button', { class: 'btn sm', onclick: () => api('sistema.link', e.link) }, 'Abrir') : null));
         }
-        set(...nodes, r.avisos.map(avisoConta));
+        set(topo, semConta, ...nodes, r.avisos.filter((a) => !/Nenhuma conta/.test(a)).map(avisoConta));
       } else if (aba === 'reunioes') {
         const r = await api('granola.listar');
         const nodes = [h('div', { class: 'row between' }, h('h2', {}, 'Granola'), h('span', { class: `pill ${st.granolaMcp ? 'ok' : ''}` }, st.granolaMcp ? 'conta conectada' : 'não conectado'))];
@@ -84,15 +88,65 @@ export default async function agenda(el, { ir }) {
     } catch (e) { set(avisoConta(e.message)); }
   }
 
+  const ORIGENS = { google: 'Google', outlook: 'Outlook', agentudo: 'Agentudo' };
+  const paraLocal = (iso) => { const d = new Date(iso); if (isNaN(d)) return ''; const p = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`; };
+  const paraISO = (v) => (v ? new Date(v).toISOString() : undefined);
+
+  // Onde o Agentudo cria e muda eventos: na conta (Google/Outlook de verdade) ou só na agenda do Agentudo.
+  function barraAgenda(cfg) {
+    const destino = h('select', { style: { width: 'auto' }, onchange: async () => { await tentar(() => api('agenda.definirConfig', { destino: destino.value })); toast(destino.value === 'conta' ? 'Mudanças vão para o Google/Outlook' : 'Mudanças ficam só no Agentudo'); } },
+      [['conta', 'Editar de verdade no Google/Outlook'], ['agentudo', 'Só na agenda do Agentudo']].map(([v, l]) => h('option', { value: v, selected: cfg.destino === v }, l)));
+    const conta = h('select', { style: { width: 'auto' }, onchange: () => tentar(() => api('agenda.definirConfig', { contaPadrao: conta.value })) },
+      [['google', 'Eventos novos no Google'], ['outlook', 'Eventos novos no Outlook']].map(([v, l]) => h('option', { value: v, selected: cfg.contaPadrao === v }, l)));
+    return h('div', { class: 'row', style: { gap: '8px', marginBottom: '12px', flexWrap: 'wrap', alignItems: 'center' } },
+      destino, st.google && st.microsoft ? conta : null,
+      h('span', { class: 'small muted grow' }, 'Eventos com convidados sempre pedem confirmação.'),
+      h('button', { class: 'btn sm pri', onclick: () => editar(null) }, '+ Evento'));
+  }
+
+  // Criar (e = null) ou mudar um evento.
+  function editar(e) {
+    const titulo = h('input', { value: e?.titulo || '', placeholder: 'Título' });
+    const ini = h('input', { type: 'datetime-local', value: e ? paraLocal(e.inicio) : '' });
+    const fim = h('input', { type: 'datetime-local', value: e ? paraLocal(e.fim) : '' });
+    const local = h('input', { value: e?.local || '', placeholder: 'Local (opcional)' });
+    modal((f) => [h('h2', {}, e ? 'Mudar evento' : 'Novo evento'),
+      e?.convidados ? h('p', { class: 'small muted' }, `${e.convidados} convidado(s) vão receber o aviso da mudança. O app pede confirmação antes.`) : null,
+      h('div', { class: 'stack' }, h('label', { class: 'f' }, 'Título', titulo), h('label', { class: 'f' }, 'Início', ini), h('label', { class: 'f' }, 'Fim', fim), h('label', { class: 'f' }, 'Local', local)),
+      h('div', { class: 'row', style: { justifyContent: 'flex-end', marginTop: '12px' } }, h('button', { class: 'btn', onclick: f }, 'Fechar'),
+        h('button', { class: 'btn pri', onclick: async () => {
+          if (!titulo.value.trim() || !ini.value) return toast('Preencha título e início', 'err');
+          let r;
+          if (e) {
+            const mud = { id: e.id, origem: e.origem };
+            if (titulo.value !== e.titulo) mud.titulo = titulo.value;
+            if (ini.value !== paraLocal(e.inicio)) mud.inicio = paraISO(ini.value);
+            if (fim.value && fim.value !== paraLocal(e.fim)) mud.fim = paraISO(fim.value);
+            if (local.value !== (e.local || '')) mud.local = local.value;
+            r = await tentar(() => api('agenda.editarEvento', mud));
+          } else r = await tentar(() => api('agenda.criarEvento', { titulo: titulo.value.trim(), inicio: paraISO(ini.value), fim: paraISO(fim.value), local: local.value }));
+          if (!r) return;
+          if (r.erro) return toast(r.erro, 'err');
+          f(); toast(e ? 'Evento atualizado' : 'Evento criado'); render(true);
+        } }, e ? 'Salvar' : 'Criar'))]);
+  }
+
+  async function cancelar(e) {
+    const r = await tentar(() => api('agenda.cancelarEvento', { id: e.id, origem: e.origem }));
+    if (!r) return;
+    if (r.erro) return toast(r.erro, 'err');
+    toast(r.mensagem || 'Feito'); render(true);
+  }
+
   // Organiza um período inteiro com a skill organizar-agenda (notas de preparação + blocos, com confirmação).
   function organizar() {
     const per = h('select', {}, [['esta semana', 'Esta semana'], ['a próxima semana', 'Próxima semana'], ['hoje e amanhã', 'Hoje e amanhã'], ['as próximas duas semanas', 'Próximas 2 semanas'], ['este mês', 'Este mês']].map(([v, l]) => h('option', { value: v }, l)));
     const prio = h('textarea', { rows: 3, placeholder: 'Opcional: suas prioridades (ex.: fechar proposta X, gravar 3 Reels, preparar a apresentação de quinta)' });
     modal((f) => [h('h2', {}, 'Organizar a agenda'),
-      h('p', { class: 'muted small' }, 'O Agentudo lê seus compromissos, cria uma nota de preparação na memória para cada reunião importante e propõe blocos de foco, produção de conteúdo e pausas. Nada entra na agenda sem você aprovar.'),
+      h('p', { class: 'muted small' }, 'O Agentudo lê seus compromissos, resolve conflitos, cria uma nota de preparação para cada reunião importante, propõe blocos de foco, produção de conteúdo e pausas, confere o calendário editorial e define as 3 prioridades da semana. Nada muda na agenda sem você aprovar.'),
       h('div', { class: 'stack' }, h('label', { class: 'f' }, 'Período', per), h('label', { class: 'f' }, 'Prioridades', prio)),
       h('div', { class: 'row', style: { justifyContent: 'flex-end', marginTop: '12px' } }, h('button', { class: 'btn', onclick: f }, 'Cancelar'),
-        h('button', { class: 'btn pri', onclick: () => { f(); ir('chat', { texto: `Use a skill organizar-agenda e organize ${per.value}.${prio.value.trim() ? ` Minhas prioridades: ${prio.value.trim()}` : ''} Crie as notas de preparação das reuniões importantes e me mostre a proposta de blocos antes de criar qualquer evento.` }); } }, 'Organizar'))]);
+        h('button', { class: 'btn pri', onclick: () => { f(); ir('chat', { texto: `Use a skill organizar-agenda e organize ${per.value}.${prio.value.trim() ? ` Minhas prioridades: ${prio.value.trim()}` : ''} Resolva os conflitos, crie as notas de preparação das reuniões importantes, confira o calendário editorial e defina as 3 prioridades da semana. Me mostre a proposta de blocos e mudanças antes de mexer na agenda.` }); } }, 'Organizar'))]);
   }
 
   async function ver(id) {

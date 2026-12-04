@@ -1,7 +1,7 @@
 import { h, api, on, icone, toast, modal, md, pageHead, empty, fmtData } from '../lib.js';
 
 // Mesa de aprovação: tudo o que os agentes e as rotinas prepararam, com aprovar, ajustar ou descartar.
-const TIPO_IC = { post: 'publicar', email: 'email', evento: 'agenda', nota: 'nota', calendario: 'calendario', regra: 'lampada', skill: 'skills', texto: 'nota', decisao: 'alvo', pacote: 'mesa' };
+const TIPO_IC = { post: 'publicar', email: 'email', evento: 'agenda', nota: 'nota', calendario: 'calendario', regra: 'lampada', skill: 'skills', texto: 'nota', decisao: 'alvo', pacote: 'mesa', whatsapp: 'chat', evento_editar: 'agenda', evento_cancelar: 'agenda', calendario_editorial: 'calendario', prioridades: 'alvo' };
 const ext = (f) => String(f).split('.').pop().toLowerCase();
 const ehImagem = (f) => ['jpg', 'jpeg', 'png', 'webp', 'gif'].includes(ext(f));
 const ehVideo = (f) => ['mp4', 'mov', 'webm', 'm4v'].includes(ext(f));
@@ -9,8 +9,8 @@ const url = (f) => `file:///${String(f).replace(/\\/g, '/').replace(/^\/+/, '')}
 const nome = (f) => String(f).split(/[\\/]/).pop();
 
 // Campos de texto editáveis por tipo (o resto aparece só para leitura).
-const EDITAVEIS = { post: ['legenda', 'titulo', 'descricao'], email: ['para', 'assunto', 'corpo'], evento: ['titulo', 'inicio', 'fim', 'descricao'], nota: ['titulo', 'conteudo'], calendario: ['titulo', 'data', 'hora', 'legenda', 'roteiro'], regra: ['texto'], skill: ['nome', 'descricao', 'instrucoes'], texto: ['conteudo'], decisao: ['decisao', 'porque', 'revisarEm'] };
-const ROTULO = { legenda: 'Legenda', titulo: 'Título', descricao: 'Descrição', para: 'Para', assunto: 'Assunto', corpo: 'Texto', inicio: 'Início', fim: 'Fim', conteudo: 'Conteúdo', data: 'Data', hora: 'Hora', roteiro: 'Roteiro', texto: 'Regra', nome: 'Nome', instrucoes: 'Instruções', decisao: 'Decisão', porque: 'Por quê', revisarEm: 'Revisar em' };
+const EDITAVEIS = { post: ['legenda', 'titulo', 'descricao'], email: ['para', 'assunto', 'corpo'], evento: ['titulo', 'inicio', 'fim', 'descricao'], nota: ['titulo', 'conteudo'], calendario: ['titulo', 'data', 'hora', 'legenda', 'roteiro'], regra: ['texto'], skill: ['nome', 'descricao', 'instrucoes'], texto: ['conteudo'], decisao: ['decisao', 'porque', 'revisarEm'], whatsapp: ['texto'], evento_editar: ['titulo', 'inicio', 'fim', 'local'], calendario_editorial: ['nome', 'canal'] };
+const ROTULO = { legenda: 'Legenda', titulo: 'Título', descricao: 'Descrição', para: 'Para', assunto: 'Assunto', corpo: 'Texto', inicio: 'Início', fim: 'Fim', conteudo: 'Conteúdo', data: 'Data', hora: 'Hora', roteiro: 'Roteiro', texto: 'Regra', nome: 'Nome', instrucoes: 'Instruções', decisao: 'Decisão', porque: 'Por quê', revisarEm: 'Revisar em', mensagem: 'Mensagem', local: 'Local', canal: 'Canal' };
 
 export default async function mesa(el, { ir }) {
   let aba = 'pendentes';
@@ -59,7 +59,7 @@ export default async function mesa(el, { ir }) {
       const inp = longo ? h('textarea', { rows: Math.min(14, Math.max(3, Math.ceil(v.length / 90) + v.split('\n').length)) }, v) : h('input', { type: 'text', value: v });
       inp.value = v;
       campos[k] = inp;
-      box.append(h('label', { class: 'mesa-campo' }, h('span', {}, ROTULO[k] || k), inp));
+      box.append(h('label', { class: 'mesa-campo' }, h('span', {}, tipo === 'whatsapp' && k === 'texto' ? 'Mensagem' : (ROTULO[k] || k)), inp));
     }
     return box;
   }
@@ -101,7 +101,7 @@ export default async function mesa(el, { ir }) {
         try {
           const r = await api('mesa.aprovar', it.id, Object.keys(editados).length ? editados : undefined);
           const falhas = r.resultado?.itens?.filter((x) => !x.ok) || [];
-          toast(falhas.length ? `Aprovado, mas ${falhas.length} parte(s) falharam. Veja no histórico.` : 'Aprovado e feito.', falhas.length ? 'err' : 'ok');
+          toast(falhas.length ? `Aprovado, mas ${falhas.length} parte(s) falharam. Veja no histórico.` : (r.resultado?.mensagem || 'Aprovado e feito.'), falhas.length ? 'err' : 'ok');
           carregar();
         } catch (e) { toast(e.message, 'err'); aprovarBtn.disabled = false; aprovarBtn.textContent = 'Aprovar'; }
       } }, icone('ok', 16), 'Aprovar');

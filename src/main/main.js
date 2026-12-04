@@ -246,7 +246,7 @@ const API = {
 };
 
 // Módulos que trazem suas próprias funções para a interface (api: { 'nome.acao': fn }).
-for (const m of ['./mesa', './rotinas', './aprendizado', './memoria-org', './decisoes', './equipe', './youtube-canal', './painel', './atalho']) {
+for (const m of ['./mesa', './rotinas', './aprendizado', './memoria-org', './decisoes', './equipe', './youtube-canal', './painel', './atalho', './whatsapp', './agenda-acoes']) {
   try { Object.assign(API, require(m).api || {}); } catch (e) { if (e.code !== 'MODULE_NOT_FOUND') console.error(m, e.message); }
 }
 app.whenReady().then(() => motor.destravar());

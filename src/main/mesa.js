@@ -1,4 +1,4 @@
-// Mesa de aprovação: tudo o que os agentes e as rotinas prepararam (posts, e-mails, eventos, notas,
+// Mesa de aprovação: tudo o que os agentes e as rotinas prepararam (posts, e-mails, eventos, rascunhos de WhatsApp, notas,
 // regras, itens do calendário) espera aqui até o usuário aprovar, pedir ajuste ou descartar.
 // Aprovar na Mesa é a confirmação: o item é executado na hora.
 const crypto = require('crypto');

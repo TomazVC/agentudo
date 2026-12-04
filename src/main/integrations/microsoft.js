@@ -89,8 +89,51 @@ async function graph(p, opts = {}, tentativa = 0) {
 async function listEvents({ de, ate } = {}) {
   const s = new Date(de || Date.now()).toISOString();
   const e = new Date(ate || Date.now() + 7 * 864e5).toISOString();
-  const j = await graph(`/me/calendarView?startDateTime=${s}&endDateTime=${e}&$top=50&$orderby=start/dateTime&$select=id,subject,start,end,location,onlineMeeting,isOnlineMeeting,bodyPreview,webLink`);
-  return (j.value || []).map((x) => ({ id: x.id, origem: 'outlook', titulo: x.subject, inicio: x.start?.dateTime, fim: x.end?.dateTime, local: x.location?.displayName || '', link: x.onlineMeeting?.joinUrl || x.webLink, descricao: x.bodyPreview || '', teams: Boolean(x.isOnlineMeeting) }));
+  const j = await graph(`/me/calendarView?startDateTime=${s}&endDateTime=${e}&$top=50&$orderby=start/dateTime&$select=${CAMPOS}`);
+  return (j.value || []).map(eventoOutlook);
+}
+
+const CAMPOS = 'id,subject,start,end,location,onlineMeeting,isOnlineMeeting,bodyPreview,webLink,attendees,isOrganizer,isAllDay,type';
+// O Graph devolve a hora local de São Paulo sem fuso (pedimos outlook.timezone); acrescenta o -03:00 para comparar certo.
+function comFuso(dt) { return dt ? `${String(dt).replace(/\.\d+$/, '')}${/[zZ]|[+-]\d\d:\d\d$/.test(dt) ? '' : '-03:00'}` : dt; }
+function eventoOutlook(x) {
+  return { id: x.id, origem: 'outlook', titulo: x.subject, inicio: comFuso(x.start?.dateTime), fim: comFuso(x.end?.dateTime), diaInteiro: Boolean(x.isAllDay), local: x.location?.displayName || '', link: x.onlineMeeting?.joinUrl || x.webLink, descricao: x.bodyPreview || '', teams: Boolean(x.isOnlineMeeting), convidados: (x.attendees || []).length, organizador: x.isOrganizer !== false, recorrente: x.type === 'occurrence' };
+}
+
+async function getEvent(id) { return eventoOutlook(await graph(`/me/events/${encodeURIComponent(id)}?$select=${CAMPOS}`)); }
+
+async function updateEvent(id, { titulo, inicio, fim, descricao, local } = {}) {
+  if (!store.getSettings().permissoes.criarEventosAgenda) throw new Error('Criação e edição de eventos desativadas em Configurações > Permissões.');
+  const atual = await getEvent(id);
+  if (!atual.organizador) throw new Error('Você não é o organizador deste evento: só quem organizou pode mudar. Posso sugerir um novo horário ou recusar.');
+  const corpo = {};
+  if (titulo !== undefined) corpo.subject = titulo;
+  if (descricao !== undefined) corpo.body = { contentType: 'text', content: descricao };
+  if (local !== undefined) corpo.location = { displayName: local };
+  if (inicio) {
+    const ini = new Date(inicio);
+    const dur = atual.fim && atual.inicio ? new Date(atual.fim) - new Date(atual.inicio) : 30 * 60_000;
+    corpo.start = { dateTime: ini.toISOString(), timeZone: 'UTC' };
+    corpo.end = { dateTime: (fim ? new Date(fim) : new Date(ini.getTime() + dur)).toISOString(), timeZone: 'UTC' };
+  } else if (fim) corpo.end = { dateTime: new Date(fim).toISOString(), timeZone: 'UTC' };
+  const j = await graph(`/me/events/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(corpo) });
+  return { ok: true, evento: j && j.id ? eventoOutlook(j) : await getEvent(id) };
+}
+
+// Organizador: cancela e avisa os convidados. Convidado: recusa o convite.
+async function deleteEvent(id, { motivo = '' } = {}) {
+  if (!store.getSettings().permissoes.criarEventosAgenda) throw new Error('Criação e edição de eventos desativadas em Configurações > Permissões.');
+  const ev = await getEvent(id);
+  if (!ev.organizador) {
+    await graph(`/me/events/${encodeURIComponent(id)}/decline`, { method: 'POST', body: JSON.stringify({ comment: motivo, sendResponse: true }) });
+    return { ok: true, recusado: true, mensagem: 'Convite recusado (o organizador foi avisado).' };
+  }
+  if (ev.convidados) {
+    await graph(`/me/events/${encodeURIComponent(id)}/cancel`, { method: 'POST', body: JSON.stringify({ comment: motivo }) });
+    return { ok: true, cancelado: true, mensagem: `Reunião cancelada; ${ev.convidados} convidado(s) avisado(s).` };
+  }
+  await graph(`/me/events/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  return { ok: true, cancelado: true, mensagem: 'Evento apagado.' };
 }
 
 async function createEvent({ titulo, inicio, fim, descricao = '', local = '', teams = false }) {
@@ -117,4 +160,4 @@ async function listChats({ max = 15 } = {}) {
   return (j.value || []).map((c) => ({ id: c.id, tipo: c.chatType, topico: c.topic || '', ultima: c.lastMessagePreview?.body?.content?.replace(/<[^>]+>/g, '').slice(0, 300) || '', data: c.lastMessagePreview?.createdDateTime }));
 }
 
-module.exports = { connect, disconnect, connected, conta, traduzirErro, listEvents, createEvent, listEmails, sendEmail, listChats };
+module.exports = { connect, disconnect, connected, conta, traduzirErro, listEvents, createEvent, getEvent, updateEvent, deleteEvent, listEmails, sendEmail, listChats };
